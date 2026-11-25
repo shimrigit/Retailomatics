@@ -15,6 +15,7 @@ require_once SCAN_ROOT . '/harmonizedFlow/invoice_archive.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') { header('Location: index.php'); exit; }
 $work = scan_load((string) ($_POST['id'] ?? ''));
+invDemo(!empty($work['demo']));   // a demo's discarded document → RetailomaticsDemo
 $back = !empty($work['batch']) ? 'batch.php?b=' . $work['batch'] : 'index.php';
 
 $fail = function (string $msg) use ($back) {

@@ -69,17 +69,39 @@ function cmUpdate(string $shop, callable $fn, bool $dry = false)
     }
 }
 
-/** Not a barcode: empty, or has a letter (M3100). Such a code is never matched by the end of a barcode. */
-function cmIsInternal(string $code): bool
+/**
+ * Not a barcode: empty, or has a letter (M3100) — or, for a supplier marked "internalCodes" in
+ * suppliers.json (Globrands prints 6100, 6129 ...), a number of up to 6 digits. Such a code is never
+ * matched by the end of a barcode.
+ */
+function cmIsInternal(string $code, string $supplier = ''): bool
 {
     $c = trim($code);
-    return $c === '' || preg_match('/[^0-9\s\-.]/u', $c) === 1;
+    if ($c === '' || preg_match('/[^0-9\s\-.]/u', $c) === 1) return true;
+    return $supplier !== '' && cmInternalCodesSupplier($supplier) && strlen(preg_replace('/\D/', '', $c)) <= 6;
+}
+
+/** suppliers.json "internalCodes": true — the supplier prints its own item numbers, not barcodes. */
+function cmInternalCodesSupplier(string $supplier): bool
+{
+    static $set = null;
+    if ($set === null) {
+        $set = [];
+        foreach ((array) json_decode((string) @file_get_contents(__DIR__ . '/../suppliers.json'), true) as $s) {
+            if (!empty($s['internalCodes']) && isset($s['supplierName'])) $set[$s['supplierName']] = true;
+        }
+    }
+    return isset($set[$supplier]);
 }
 
 function cmKey(string $code, string $name): string
 {
     $c = mb_strtoupper(preg_replace('/\s+/u', '', trim($code)));
-    return $c !== '' ? $c : 'שם:' . preg_replace('/\s+/u', ' ', trim($name));
+    // By name (a supplier that prints no code, e.g. Philip Morris): letters and digits only, so
+    // "ל.מ בלו", "למ בלו" and "ל"מ  בלו" are one key — and the Latin "LM" / "L&M" (as OCR reads it) is "למ".
+    if ($c !== '') return $c;
+    $n = preg_replace('/(?<![\p{L}\p{N}])l\s*[.&]?\s*m(?![\p{L}])/iu', 'למ', mb_strtolower(trim($name)));
+    return 'שם:' . preg_replace('/[^\p{L}\p{N}]/u', '', $n);
 }
 
 function cmLookup(array $cm, string $supplier, string $key): ?array
@@ -161,11 +183,16 @@ function cmResolve(array &$cm, string $supplier, string $printed, string $name, 
 {
     $hit = cmLookup($cm, $supplier, cmKey($printed, $name));
     if ($hit) return [(string) $hit['code'], 'map'];
-    if (!$forceNew && !cmIsInternal($printed)) return [$printed, ''];
+    if (!$forceNew && !cmIsInternal($printed, $supplier)) return [$printed, ''];
     if (!$forceNew && trim($printed) === '') return ['', 'none'];
     $code = cmAllocate($cm, $supplier, cmKey($printed, $name), $name, $plCodes);
     return $code !== null ? [$code, 'new'] : [$printed, 'internal'];
 }
 
 /** Light blue = converted by the table; light green = a new number given now. */
-const CM_FILL = ['map' => 'FFBDD7EE', 'new' => 'FFC6EFCE'];
+const CM_FILL = ['map' => 'FFBDD7EE', 'new' => 'FFC6EFCE', 'price' => 'FFF8CBAD'];   // price: a name match refused (orange)
+
+// A row converted by name must cost about what the product costs in the price list (±3%: cigarette
+// prices step by ~5% — 30.27 / 31.87 / 33.46 — so a misread name is usually caught; a real price rise turns
+// the row orange for the user, no harm).
+const CM_NAME_PRICE_TOLERANCE = 0.03;

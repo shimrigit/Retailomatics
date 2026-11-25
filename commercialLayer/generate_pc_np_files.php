@@ -375,13 +375,9 @@ try {
                     $isSupervised = true; break;
                 }
             }
-            if ($isSupervised) {
-                $pcSheet->setCellValue('O' . $row, 'NO. supervised');
-                continue;
-            }
-
             // Skip recommendation if department not found
             if ($departmentMargin === null) {
+                if ($isSupervised) { $pcSheet->setCellValue('O' . $row, 'NO. supervised'); continue; }
                 $pcSheet->setCellValue('O' . $row, 'NO - Missing Cost');
                 $pcSheet->setCellValue('R' . $row, 'Cost price missing in price list');
                 continue;
@@ -413,6 +409,12 @@ try {
             // Rec Mrgn
             $fpNoVAT   = $finalPrice / 1.18;
             $recMargin = ($fpNoVAT - $actualUnitPrice) / $fpNoVAT;
+            if ($isSupervised) {
+                $pcSheet->setCellValue('O' . $row, 'NO. supervised');
+                $pcSheet->setCellValue('R' . $row, 'Supervised price. Calculated: ' . number_format($finalPrice, 2)
+                    . ' (margin ' . number_format($recMargin * 100, 2) . '%). ' . $changeReason);
+                continue;
+            }
             $pcSheet->setCellValue('P' . $row, number_format($recMargin * 100, 2) . '%');
 
             // Recommendation
@@ -462,13 +464,12 @@ try {
             }
         }
 
-        if ($isSupervised) {
-            $pcSheet->setCellValue('O' . $row, 'NO. supervised');
-            continue; // Skip all calculations for supervised products
-        }
-
+        // A supervised product is calculated like any other (margins and the price the calculation
+        // reaches are shown), but nothing is recommended and Rec Price stays empty — typing a Rec Price
+        // on the verify screen still turns it into a YES.
         if ($departmentMargin === null) {
             $pcSheet->setCellValue('M' . $row, 'Department not found');
+            if ($isSupervised) $pcSheet->setCellValue('O' . $row, 'NO. supervised');
             continue; // Skip calculations if department not found
         }
 
@@ -519,6 +520,13 @@ try {
         // Calculate Rec Mrgn in all cases (byproduct of FP and ActualUnitPrice)
         $fpNoVAT = $finalPrice / 1.18;
         $recMargin = ($fpNoVAT - $actualUnitPrice) / $fpNoVAT;
+
+        if ($isSupervised) {
+            $pcSheet->setCellValue('O' . $row, 'NO. supervised');
+            $pcSheet->setCellValue('R' . $row, 'Supervised price. Calculated: ' . number_format($finalPrice, 2)
+                . ' (margin ' . number_format($recMargin * 100, 2) . '%). ' . $changeReason);
+            continue;
+        }
         $pcSheet->setCellValue('P' . $row, number_format($recMargin * 100, 2) . '%');
 
         if ($priceDifferencePercent < $pcpt) {

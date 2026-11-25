@@ -16,6 +16,7 @@
     },
     {
         "supplierName": "Globrands",
+        "internalCodes": true,
         "OCRsanityMethod": "LineTotal",
         "hebrewName": "גלוברנדס",
         "jsonToOcrSanity": {
@@ -24,7 +25,11 @@
             "Qty": 5,
             "UnitPrice": 2,
             "LineTotal": 1
-        }
+        },
+        "vatId": "513036434",
+        "aliases": [
+            "גלוברנדס בע\"מ"
+        ]
     },
     {
         "supplierName": "Dubek",
@@ -153,9 +158,13 @@
             "UnitPrice": 2,
             "LineTotal": 1
         },
-        "vatId": "5151668920",
+        "vatId": "570000745",
+        "vatIds": [
+            "80890999"
+        ],
         "aliases": [
-            "תנובה בטח - מרחב דרום"
+            "תנובה בטח - מרחב דרום",
+            "תנובה מזון"
         ]
     },
     {
@@ -464,7 +473,11 @@
             "Qty": 4,
             "UnitPrice": 2,
             "LineTotal": 1
-        }
+        },
+        "vatId": "513866483",
+        "aliases": [
+            "פיליפ מוריס בע\"מ"
+        ]
     },
     {
         "supplierName": "PastaCasa",
@@ -624,7 +637,11 @@
             "UnitPrice": 3,
             "LineTotal": 1,
             "Discount1": 2
-        }
+        },
+        "vatId": "034464867",
+        "aliases": [
+            "עולם הממתקים שיווק"
+        ]
     },
     {
         "supplierName": "Pereg",
@@ -636,7 +653,11 @@
             "Qty": 3,
             "UnitPrice": 5,
             "LineTotal": 9
-        }
+        },
+        "vatId": "512324401",
+        "aliases": [
+            "תבליני הדור השלישי בע\"מ"
+        ]
     },
     {
         "supplierName": "HakoleYahud",
@@ -696,7 +717,11 @@
             "Qty": 3,
             "UnitPrice": 6,
             "LineTotal": 7
-        }
+        },
+        "vatId": "514046259",
+        "aliases": [
+            "ימה וקדמה י.א. בע\"מ"
+        ]
     },
     {
         "supplierName": "SimchaZeAnachnu",
@@ -724,7 +749,10 @@
             "Qty": 4,
             "UnitPrice": 6,
             "LineTotal": 8
-        }
+        },
+        "aliases": [
+            "יבוא עמוס דיארי בע\"מ"
+        ]
     },
     {
         "supplierName": "KAchocolate",

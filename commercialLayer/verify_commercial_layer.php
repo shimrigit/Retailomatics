@@ -80,6 +80,13 @@ for ($row = 1; $row <= $highestRow; $row++) {
             $hasStyle = true;
         }
 
+        // A note on the cell (e.g. a name match refused by price — process_commercial_layer.php): a tooltip.
+        $coord = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($col) . $row;
+        if ($sheet->getComments()[$coord] ?? null) {
+            $styleData['note'] = $sheet->getComment($coord)->getText()->getPlainText();
+            $hasStyle = true;
+        }
+
         if ($hasStyle) {
             $cellStyles[] = $styleData;
         }
@@ -399,6 +406,8 @@ for ($row = 1; $row <= $highestRow; $row++) {
                     } else {
                         td.style.border = '';
                     }
+
+                    td.title = style && style.note ? style.note : '';
                 };
 
                 return cellProperties;

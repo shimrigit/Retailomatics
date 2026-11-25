@@ -84,8 +84,12 @@ try {
         else $errors[] = "PDF file not found: $pdfFile";
     }
     $ocrJsonFile = $clean($flowData['ocrJsonFile'] ?? '');
+    // A demo: the same files, to RetailomaticsDemo instead of the shop's archive. The work copies stay
+    // as in a real run — a demo goes on through BOpack → toBackOffice → the Gateway like a real one.
+    invDemo(!empty($flowData['demoMode']));
+    $pdfMove = !($pdfSrc && basename(dirname($pdfSrc)) === 'Demo');   // the old demo's prepared PDF (preProcessDir/Demo) is copied
     $jobs = [   // [kind, source, archive name, move?]
-        ['PDF', $pdfSrc, "$base.pdf", true],
+        ['PDF', $pdfSrc, "$base.pdf", $pdfMove],
         ['OCRsanity', $sanityFile ? $sanityDir . $sanityFile : null, "$base - OCRsanity.xlsx", false],
         ['PRICE-CHANGE', $pcFile ? $clDir . $pcFile : null, "$base - שינויי מחיר.xlsx", false],
         ['NEW-PRODUCTS', $npFile ? $clDir . $npFile : null, "$base - מוצרים חדשים.xlsx", false],

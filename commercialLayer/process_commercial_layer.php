@@ -176,11 +176,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         return $out;
     }, !empty($isDemoMode));
 
+    // A row converted by its NAME (no printed code — Philip Morris): a misread name ("מרלבורו אדום" for
+    // "מרלבורו טאצ'") would silently become another product. So the invoice price must be near the
+    // product's cost in the price list; if not, the row is left for the user (orange, a note on D).
+    $cmCost = [];
+    for ($m = 2; $m <= $plHighestRow; $m++) {
+        $c = preg_replace('/[^0-9]/', '', (string) $priceListSheet->getCell("{$plBarcodeCol}{$m}")->getValue());
+        if ($c !== '' && !isset($cmCost[$c])) $cmCost[$c] = (float) str_replace(',', '', (string) $priceListSheet->getCell("{$plCostPriceCol}{$m}")->getValue());
+    }
+
     // Iterate through CL file rows (starting from row 2)
     for ($n = 2; $n <= $clHighestRow; $n++) {
         if (!isset($cmRows[$n])) continue;   // an empty row
         [$cmPrinted, [$cmCode, $cmHow]] = $cmRows[$n];
         $sheet->setCellValueExplicit("Q{$n}", $cmPrinted, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+        if ($cmHow === 'map' && $cmPrinted === '') {
+            $cmInv = (float) str_replace(',', '', (string) $sheet->getCell("K{$n}")->getValue());
+            $cmWas = $cmCost[preg_replace('/[^0-9]/', '', $cmCode)] ?? 0.0;
+            if ($cmInv > 0 && $cmWas > 0 && abs($cmInv - $cmWas) / $cmWas > CM_NAME_PRICE_TOLERANCE) {
+                $sheet->getStyle("D{$n}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB(CM_FILL['price']);
+                $sheet->getComment("D{$n}")->getText()->createTextRun(
+                    "לפי השם: {$cmCode}, אבל המחיר בחשבונית {$cmInv} רחוק מהעלות במחירון {$cmWas} — לא הוחלף. בדקו את השם והקלידו את הברקוד.");
+                continue;   // as a row not in the table
+            }
+        }
         if ($cmHow === 'none') continue;   // no code, not in the table — skipped, as always
         if (isset(CM_FILL[$cmHow])) {
             $sheet->setCellValueExplicit("D{$n}", $cmCode, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);

@@ -216,7 +216,7 @@ class InvoiceReader
     {
         $list = [];
         foreach (self::suppliers() as $s) {
-            $list[] = $s['supplierName'] . ' | ' . ($s['hebrewName'] ?? '') . (empty($s['vatId']) ? '' : ' | ע.מ. ' . $s['vatId'])
+            $list[] = $s['supplierName'] . ' | ' . ($s['hebrewName'] ?? '') . (empty($s['vatId']) ? '' : ' | ע.מ. ' . implode(' / ', array_merge([$s['vatId']], (array) ($s['vatIds'] ?? []))))
                 . (empty($s['aliases']) ? '' : ' | also printed as: ' . implode(' ; ', (array) $s['aliases']));
         }
         $list = implode("\n", $list);
@@ -272,7 +272,10 @@ PROMPT;
         $vat = $read['supplier_vat_id'] ?? '';
         if ($vat !== '') {
             foreach ($suppliers as $s) {
-                if (!empty($s['vatId']) && preg_replace('/\D/', '', (string) $s['vatId']) === $vat) return ['supplier' => $s, 'by' => 'vat'];
+                // vatId, and vatIds: more companies of the same supplier (one Comax supplier, several ע.מ.)
+                foreach (array_merge([$s['vatId'] ?? ''], (array) ($s['vatIds'] ?? [])) as $v) {
+                    if ($v !== '' && ltrim(preg_replace('/\D/', '', (string) $v), '0') === ltrim($vat, '0')) return ['supplier' => $s, 'by' => 'vat'];   // 080890999 = 80890999
+                }
             }
         }
         if (($read['supplier_match'] ?? '') === 'high') {

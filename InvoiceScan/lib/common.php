@@ -58,7 +58,7 @@ function scan_started(): array
     foreach (glob(SCAN_WORK_DIR . '/*.json') ?: [] as $path) {
         if (str_starts_with(basename($path), 'batch_')) continue;
         $w = json_decode((string) @file_get_contents($path), true);
-        if (!is_array($w) || empty($w['files'])) continue;
+        if (!is_array($w) || empty($w['files']) || !empty($w['discarded'])) continue;   // put aside ("הוצא"): never listed again, even when files of the same name come back
         if (!empty($w['approved'])) {
             if (!is_file(SCAN_IN_DIR . '/' . $w['approved']['pdfFile'])) continue;   // finished (or removed)
         } else {
@@ -111,6 +111,13 @@ function scan_write_json(string $path, array $data): void
 function scan_source_paths(array $work): array
 {
     return array_map(fn($f) => SCAN_IN_DIR . ($work['subdir'] !== '' ? "/{$work['subdir']}" : '') . "/$f", $work['files']);
+}
+
+/** "הדגמה" next to a batch / document read with the first screen's demo box ('' otherwise). */
+function scan_demo_badge(array $batchOrWork): string
+{
+    return empty($batchOrWork['demo']) ? '' : ' <span style="background:#7b2cbf;color:#fff;border-radius:4px;padding:1px 8px;font-size:13px;font-weight:600"'
+        . ' title="מחירון DemoPriceList · הקבצים ל-RetailomaticsDemo · טבלת ההמרה לא נכתבת">הדגמה</span>';
 }
 
 function scan_source_url(array $work, string $file): string
@@ -292,7 +299,7 @@ function scan_batch_build_docs(array $batch, array $assign, array $order = []): 
             array_multisort($rank, $pos, $files);   // ties keep the batch order
         }
         $reads = array_map(fn($f) => $batch['pages'][$f], $files);
-        $work = ['id' => bin2hex(random_bytes(6)), 'shop' => $batch['shop'], 'day' => scan_day_or_today($batch['day'] ?? ''),
+        $work = ['id' => bin2hex(random_bytes(6)), 'shop' => $batch['shop'], 'day' => scan_day_or_today($batch['day'] ?? ''), 'demo' => !empty($batch['demo']),
             'files' => $files, 'subdir' => '', 'created' => date('c'),
             'batch' => $batch['id'], 'read' => count($reads) === 1 ? $reads[0] : InvoiceReader::merge($reads), 'read_at' => date('c')];
         scan_save($work);
@@ -333,7 +340,7 @@ function scan_open_batches(): array
     foreach (glob(SCAN_WORK_DIR . '/batch_*.json') ?: [] as $path) {
         $b = json_decode((string) @file_get_contents($path), true);
         if (!is_array($b) || !empty($b['docs']) || empty($b['pages']) && empty($b['files'])) continue;
-        $out[] = ['id' => $b['id'], 'shop' => $b['shop'], 'created' => $b['created'], 'day' => $b['day'] ?? '',
+        $out[] = ['id' => $b['id'], 'shop' => $b['shop'], 'created' => $b['created'], 'day' => $b['day'] ?? '', 'demo' => !empty($b['demo']),
             'files' => count($b['files'] ?? $b['pages']), 'read' => count($b['pages']),
             'errors' => count(array_filter($b['pages'], fn($p) => isset($p['error']))),
             'finished' => !empty($b['finished']) || !isset($b['files'])];

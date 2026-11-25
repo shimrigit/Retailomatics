@@ -504,8 +504,9 @@ $npHeaders = array_values(array_slice($npData[0], 2));
             const m = parseFloat(marginOf(hot.getDataAtCell(row, deptNameColIdx))), cost = parseFloat(hot.getDataAtCell(row, actualUnitPriceColIdx));
             if (isNaN(m) || m >= 100 || !(cost > 0)) return;
             // the same formula as typing the margin by hand: cost / (1 - margin) + VAT
-            // rounded up to a whole shekel (282.51 → 283); the small epsilon keeps an exact 283.00 from becoming 284
-            hot.setDataAtCell(row, salePriceColIdx, Math.ceil((cost / (1 - m / 100)) * 1.18 - 1e-9));
+            // rounded to the nearest: whole shekel from 100 ₪ (282.51 → 283), else 10 agorot (2.155 → 2.20); the user rounds further if they want
+            const p = (cost / (1 - m / 100)) * 1.18;
+            hot.setDataAtCell(row, salePriceColIdx, p >= 100 ? Math.round(p + 1e-9) : Math.round(p * 10 + 1e-9) / 10);
         }
 
         // ── Height ─────────────────────────────────────────────────────────

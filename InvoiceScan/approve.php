@@ -34,6 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 $work = scan_load((string) ($_POST['id'] ?? ''));
+invDemo(!empty($work['demo']));   // a demo: its letters and archive in RetailomaticsDemo
 $id = $work['id'];
 $read = $work['read']['data'];
 
@@ -99,7 +100,7 @@ if ($key === '__new__') {
     if (!$found) approve_fail('בחרו ספק מהרשימה, או "ספק חדש".', $id);
 }
 foreach ($suppliers as $s) {   // an ע.מ. belongs to one supplier
-    if ($vat !== '' && ($s['vatId'] ?? '') === $vat && $s['supplierName'] !== $key) {
+    if ($vat !== '' && in_array($vat, array_merge([$s['vatId'] ?? ''], (array) ($s['vatIds'] ?? [])), true) && $s['supplierName'] !== $key) {
         approve_fail("ע.מ. {$vat} כבר שמור לספק {$s['supplierName']}. בחרו אותו, או תקנו את המספר.", $id);
     }
 }
@@ -120,7 +121,8 @@ if ($pdfFile === '' || !str_starts_with($pdfFile, "$key $dmy ")) {   // first ap
         $candidate = "$key $dmy $letter.pdf";
         if (!file_exists(SCAN_IN_DIR . "/$candidate")
                 && !file_exists(invArchiveDir($work['shop'], $dayTime) . "/$candidate")     // archived that day (cleanup_process.php)
-                && !file_exists(invPendingDir($work['shop'], $dayTime) . "/$candidate")) {  // … or waiting for Z
+                && !file_exists(invPendingDir($work['shop'], $dayTime) . "/$candidate")     // … or waiting for Z
+                && !file_exists(str_replace(INV_DEMO_ROOT, INV_ARCHIVE_ROOT, invArchiveDir($work['shop'], $dayTime)) . "/$candidate")) {  // a demo: nor a real one's letter
             $pdfFile = $candidate;
             break;
         }
@@ -202,7 +204,7 @@ $_SESSION['harmonizedFlow'] = [
     'sequenceIdentifier' => $letter,
     'step' => 3,
     'startTime' => time(),
-    'demoMode' => false,
+    'demoMode' => !empty($work['demo']),   // "הדגמה" on the first screen: DemoPriceList, RetailomaticsDemo, the code table not written
     'ocrJsonFile' => $ocrJsonFile,
     'ocrJsonPath' => $ocrJsonPath,
     'invoiceScanId' => $id,

@@ -57,7 +57,10 @@ try {
     $replaceBarcodeToERP = isset($shopConfig['ReplaceBarcodeToERP']) && strtoupper($shopConfig['ReplaceBarcodeToERP']) === 'YES';
 
     // Find the price list file for this shop
-    if ($isDemoMode) {
+    require_once __DIR__ . '/price_list_source.php';
+    if ($isDemoMode && ($demoPl = clFindDemoPriceList())) {
+        $priceListFiles = [$demoPl['path']];   // a demo: price_list_files\DemoPriceList ddmmyy_hhmmss.xlsx
+    } elseif ($isDemoMode) {
         // Demo mode: use price list from preProcessDir/Demo, file must start with shop name
         $demoDir = __DIR__ . '/../preProcessDir/Demo/';
         $allFiles = glob($demoDir . '*.xlsx');
@@ -167,7 +170,7 @@ try {
             if ($d === '' || !isset($cmPlCodes[$d]) || cmIsInternal(trim((string) $clSheet->getCell("D{$n}")->getValue()))) continue;
             $pd = preg_replace('/[^0-9]/', '', $printed);
             $same = $pd !== '' && (str_ends_with($d, $pd) || str_ends_with($pd, $d) || str_ends_with($d, str_pad($pd, 6, '0', STR_PAD_LEFT)));
-            if (cmIsInternal($printed) || !$same) cmLearn($cm, $cmSupplier, cmKey($printed, $name), $d, $name);
+            if (cmIsInternal($printed, $cmSupplier) || !$same) cmLearn($cm, $cmSupplier, cmKey($printed, $name), $d, $name);
         }
         $out = [];
         for ($n = 2; $n <= $highestRow; $n++) {
@@ -177,7 +180,7 @@ try {
             $name = trim((string) $clSheet->getCell("E{$n}")->getValue());
             if ($d === 'חדש' || $d === '+') {
                 $out[$n] = cmResolve($cm, $cmSupplier, $printed, $name, $cmPlCodes, true);
-            } elseif (cmIsInternal($d)) {
+            } elseif (cmIsInternal($d, $cmSupplier)) {
                 $out[$n] = cmResolve($cm, $cmSupplier, $d, $name, $cmPlCodes);
             } else {
                 $hit = $cmHasQ ? cmLookup($cm, $cmSupplier, cmKey($printed, $name)) : null;
@@ -280,7 +283,7 @@ try {
                 $pd = preg_replace('/[^0-9]/', '', $p);
                 $same = $pd !== '' && (str_ends_with($matchedERPBarcode, $pd) || str_ends_with($pd, $matchedERPBarcode)
                     || str_ends_with($matchedERPBarcode, str_pad($pd, 6, '0', STR_PAD_LEFT)));
-                if (cmIsInternal($p) || !$same) $cmLearn[] = [$n, $p, $matchedERPBarcode];
+                if (cmIsInternal($p, $cmSupplier) || !$same) $cmLearn[] = [$n, $p, $matchedERPBarcode];
             }
 
             // Check if we should replace the invoice barcode with ERP barcode

@@ -74,7 +74,7 @@ Chrome with the session profile; scan the QR; it closes itself once the chats lo
   className otherwise; that bug made the first version look as if nothing was accepted.)
   The blue is only a mark — a suggested department is saved like any other.
 - "💲 חשב מחיר לפי מרווח מחלקה" — every row with a department margin and a purchase price gets the
-  per-row button's price (`priceByDepartment`: cost / (1 − margin) × 1.18, up to a whole shekel);
+  per-row button's price (`priceByDepartment`: cost / (1 − margin) × 1.18, to the nearest whole shekel from 100 ₪, else to the nearest 10 agorot — the user rounds further if they want; was up to a whole shekel, which on a 2 ₪ product made a 25% margin 46%);
   rows that already have a sale price only after a confirm.
 Checked: the endpoint (4 names → dairy / alcoholic drinks / toiletries / produce) and both buttons
 headless on the 21/11 Tnuva new-products file (שמנת סנטור → מצרי חלב ומצוננים 25% → 3), not saved.
@@ -142,6 +142,49 @@ same structure as `RetailomaticsArchive`.
   Gateway's paths by a node call and its page script parses — the Gateway must be restarted to load
   the server change. A full demo run (download → NP → Gateway import screen) was done by the user on
   21/11/2026 and worked.
+
+### Invoice Scan: barcodes checked on the confirm screen (November 24)
+
+A misread barcode used to show up only on the new-products screen. Now confirm.php checks every
+barcode as the screen opens and as it is edited (InvoiceScan/barcode_check.php). The NUMBER decides
+(the user: "the text can be very wrong"); in this order:
+0. the shop's code table for the chosen supplier (code_map.php) → no colour, tooltip = the Comax code;
+   a supplier with "internalCodes" (Globrands): its codes of up to 6 digits are its own, no colour.
+1. the shop's price list (DemoPriceList in a demo): as is → no colour; as the END of a barcode
+   (5–11 digits; Tnuva prints 5) → purple, double-click puts the full barcode (undoable). Several
+   candidates and exactly one within ±35% of the invoice price → that one; else orange, the tooltip
+   lists them (ordered by the row text — the text only orders, never decides).
+2. CPD: as is (8+ digits; a shorter code there is a chain's own) or as the end of a full barcode
+   → light blue: not in the shop, known (a new product to the shop). Several → orange list.
+3. found nowhere, 12–14 digits, wrong check digit → red (misread). (8 digits is not checked: it is
+   usually the end of a barcode.)
+4. found nowhere otherwise → orange: check against the photo.
+The price: the row's net unit price (line total / qty) against the price list's cost — under half or
+over twice → an orange frame, "the price doesn't fit this product" (a number that fell on another
+existing product). Needs a cost in the price list. The names (price list / CPD) are only the tooltip.
+The line above the rows is the legend: each kind with its colour and count. A supplier change checks
+all again; a price change checks that row again. The price list is cached per file
+(work/plcache2_<md5>.json: barcode → [name, cost]; first check after a new list ~2 s, then ~0.1 s).
+
+### Demo mode in Invoice Scan (November 23)
+
+Checkbox "הדגמה" on the start screen (InvoiceScan/index.php) → batch `demo` → each work file `demo`
+(common.php `scan_batch_build_docs`) → approve.php sets harmonizedFlow `demoMode` (the old flow's
+flag) → everything after it follows. Badge "הדגמה" (`scan_demo_badge`) on the reading, the list, the
+document and the open-batches table. The same preProcessDir. In a demo:
+- Prices: the newest `commercialLayer/price_list_files/DemoPriceList ddmmyy_hhmmss.xlsx`
+  (`clFindDemoPriceList`, any shop, the same format as a shop's price list) — step5 and the verify
+  screen's Retrieve; the screens show "מחירון הדגמה: …". None: an InvoiceScan demo stops with a
+  message; the old harmonizedFlow Demo card still falls back to preProcessDir/Demo.
+- The code table (code_map.php) is read, never written (`cmUpdate` dry, already so for demoMode).
+- The archive: `invDemo(true)` (invoice_archive.php) → `Z:\RetailomaticsCloud\RetailomaticsDemo\<shop>\Invoices\YYYY\MM_Month\dd-mm-yy IN\`
+  (`invRoot`), never ZpendingDir — Z down → an error, the files stay in place. approve.php's letter
+  also skips a real document's letter of that day; discard.php → the demo's Discard folder.
+- Everything else is as a real run, on purpose: the work copies stay in commercial_invoice_files,
+  BOpack packs them into toBackOffice and the Gateway prepares them in Comax up to the final V
+  (the user's choice: before a demo the user empties the work folders by hand, and after it cleans
+  them again by hand).
+- suppliers.json still learns a supplier's ע.מ. on approval (as a real run).
 
 ### Series module, step 3: "תן מחיר לפי סדרה" on NP's final screen (November 21)
 
@@ -4382,6 +4425,25 @@ printed code (`M3100`), or "שם:<description>" for a row without a code → the
   day (`codemap YYYY-MM-DD.json`). Z down → InvoiceScan's first screen warns, and opening it copies when Z is back.
   The local file lost → read from Z's copy. YBC's "last" set to 1237 (Nov 22).
 - Open: what Comax does when a new product's code already exists (overwrite / reject) — to check once.
+- **Cigarettes (Nov 23), BernardYahud:** Globrands prints its own 4-digit item numbers (6100, 6129 ...) and
+  Philip Morris prints no code, only names. Seeded from the user's catalog
+  (`Dropbox\...\Customers\קטלוג סיגריות 20-03-25.xlsx`: A barcode, B name, C other name, E the Globrands number):
+  Globrands 24 numbers; PhilipMorris 101 names (catalog B/C, the Comax names of supplier 100005, names printed
+  on the 23-04-26 invoice). The user's choices: 7014 → **7613600003819**, the real barcode of the pack (CPD:
+  Shufersal / Politzer, 385–410; 52070082 is the single box, 520700821111 the dummy Bernard's Comax has for the
+  pack — "the barcode must match the price", so the pack opens as a new item), 6051 →
+  4033100038914 (as entered in April, not 60001018), 6105 left out (its catalog barcode is 6009's), 7044 = 7047,
+  "מרלבורו רד סופט" → 7290115190038. Entries carry `src`.
+  - suppliers.json **`"internalCodes": true`** (Globrands): a code of up to 6 digits from that supplier is internal
+    — never matched by the end of a barcode (6100 would have matched any barcode ending 006100). `cmIsInternal($code, $supplier)`.
+  - A name key is letters and digits only (`cmKey`): "ל.מ בלו" = "למ בלו" = "ל"מ  בלו".
+  - A name not in the table: the user types the barcode on the CL screen → learned for next time.
+  - The Latin "LM" / "L&M" (as OCR reads ל.מ) is "למ" in a name key.
+  - **Price guard for name matches** (`process_commercial_layer.php`): a row converted by its name (no printed
+    code) is converted only when the invoice price (K) is within ±3% (`CM_NAME_PRICE_TOLERANCE`) of that
+    product's cost in the price list. Otherwise D stays empty, orange (`CM_FILL['price']`), with a note —
+    shown as a tooltip on the CL screen (`verify_commercial_layer.php` now shows cell notes). Why: the OCR read
+    "מרלבורו טאצ'" (30.27) as "מרלבורו אדום" → would have become Marlboro Red (31.87) silently.
 
 **Not built yet:** skipping the approval screen when the identification is sure ("option B"),
 the commercial layer on CPD, new product / new price filled from CPD, a way back to the

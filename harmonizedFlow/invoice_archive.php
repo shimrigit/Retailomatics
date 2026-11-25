@@ -20,12 +20,29 @@
 date_default_timezone_set('Asia/Jerusalem');   // the day of the folder is the shop's day (PHP here defaults to Berlin)
 if (!defined('INV_ARCHIVE_ROOT')) define('INV_ARCHIVE_ROOT', 'Z:/RetailomaticsCloud/RetailomaticsArchive');   // a test may set another
 define('INV_PENDING_DIR', dirname(__DIR__) . '/ZpendingDir');
+// A demo (Invoice Scan's "הדגמה", harmonizedFlow demoMode): the same folders under RetailomaticsDemo,
+// and never ZpendingDir (its files would later be moved into the shop's real archive).
+if (!defined('INV_DEMO_ROOT')) define('INV_DEMO_ROOT', 'Z:/RetailomaticsCloud/RetailomaticsDemo');
+
+/** Demo on / off for this request (invDemo(true) before storing); returns the current state. */
+function invDemo(?bool $on = null): bool
+{
+    static $demo = false;
+    if ($on !== null) $demo = $on;
+    return $demo;
+}
+
+/** The archive root: the real one, or RetailomaticsDemo in a demo. */
+function invRoot(): string
+{
+    return invDemo() ? INV_DEMO_ROOT : INV_ARCHIVE_ROOT;
+}
 
 /** The day's folder for a shop (not created). */
 function invArchiveDir(string $shop, ?int $time = null): string
 {
     $t = $time ?? time();
-    return INV_ARCHIVE_ROOT . '/' . basename($shop) . '/Invoices/' . date('Y', $t) . '/' . date('m_F', $t) . '/' . date('d-m-y', $t) . ' IN';
+    return invRoot() . '/' . basename($shop) . '/Invoices/' . date('Y', $t) . '/' . date('m_F', $t) . '/' . date('d-m-y', $t) . ' IN';
 }
 
 /** The day's waiting folder for a shop (not created). */
@@ -37,7 +54,7 @@ function invPendingDir(string $shop, ?int $time = null): string
 /** Z is there (its archive root can be read). */
 function invArchiveReachable(): bool
 {
-    return is_dir(INV_ARCHIVE_ROOT);
+    return is_dir(invDemo() ? dirname(INV_DEMO_ROOT) : INV_ARCHIVE_ROOT);   // a demo makes RetailomaticsDemo when missing
 }
 
 /** $name in $dir, or "<name> (2).ext"… when taken. */
@@ -95,6 +112,7 @@ function invArchiveStore(string $shop, string $src, string $name, bool $move, ?i
         $dir = invArchiveDir($shop, $time) . $sub;
         if (($n = invPlace($src, $dir, $name, $move)) !== null) return ['where' => 'archive', 'dir' => $dir, 'name' => $n];
     }
+    if (invDemo()) return ['error' => "הדגמה: Z לא זמין — $name לא נשמר ב-RetailomaticsDemo (נשאר במקומו)"];
     $dir = invPendingDir($shop, $time) . $sub;
     if (($n = invPlace($src, $dir, $name, $move)) !== null) return ['where' => 'pending', 'dir' => $dir, 'name' => $n];
     return ['error' => "לא ניתן לשמור את $name — לא ב-Z ולא בתיקיית ההמתנה"];

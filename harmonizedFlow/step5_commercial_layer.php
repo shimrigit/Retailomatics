@@ -42,7 +42,16 @@ $latestOcrSanityPath = $allSanityFiles[0];
 $latestOcrSanityFile = basename($latestOcrSanityPath);
 
 // 3. Find the latest price list file matching the shop name
-if ($isDemoMode) {
+$demoPl = $isDemoMode ? clFindDemoPriceList() : null;
+if ($demoPl) {
+    // A demo (Invoice Scan "הדגמה"): price_list_files\DemoPriceList ddmmyy_hhmmss.xlsx
+    $latestPriceListPath = $demoPl['path'];
+    $latestPriceListFile = $demoPl['name'];
+    $_SESSION['harmonizedFlow']['priceListLabel'] = clPriceListLabel($demoPl);
+} elseif ($isDemoMode) {
+    if (!empty($flowData['invoiceScanId'])) {
+        die('Error: הדגמה — אין מחירון הדגמה. שימו בתיקייה commercialLayer/price_list_files קובץ בשם "DemoPriceList ddmmyy_hhmmss.xlsx" (באותו מבנה כמו מחירון של חנות).');
+    }
     // Demo mode: use price list from preProcessDir/Demo
     // Match the file that starts with the shop name (pick newest if multiple)
     $priceListDir = __DIR__ . '/../preProcessDir/Demo/';

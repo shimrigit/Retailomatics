@@ -66,7 +66,7 @@ scan_page_start('בדיקה ואישור' . ($place !== false && count($batchDoc
         <form method="post" action="approve.php" id="f">
             <input type="hidden" name="id" value="<?= scan_h($work['id']) ?>">
             <div class="card">
-                <h2>זיהוי המסמך <span class="mute" style="font-weight:400">· חנות: <?= scan_h($work['shop']) ?> · נקרא ב-<?= scan_h($work['read']['seconds']) ?> שנ׳ (<?= scan_h($work['read']['model']) ?>)</span></h2>
+                <h2>זיהוי המסמך <span class="mute" style="font-weight:400">· חנות: <?= scan_h($work['shop']) ?> · נקרא ב-<?= scan_h($work['read']['seconds']) ?> שנ׳ (<?= scan_h($work['read']['model']) ?>)</span><?= scan_demo_badge($work) ?></h2>
                 <table class="form">
                     <tr><th>ספק</th><td>
                         <select name="supplier" id="supplier" required>
@@ -125,6 +125,7 @@ scan_page_start('בדיקה ואישור' . ($place !== false && count($batchDoc
                 <h2>השורות: <span id="cnt"><?= count($read['items']) ?></span>
                     <span id="cntNote" style="font-weight:400" data-printed="<?= $read['rows_printed'] === null ? '' : (int) $read['rows_printed'] ?>"></span></h2>
                 <div id="check" style="padding:8px 12px;border-radius:6px;margin-bottom:10px;font-weight:600"></div>
+                <div id="bcNote" class="mute" style="margin-bottom:8px">בודק ברקודים מול המחירון ו-CPD…</div>
                 <table style="width:100%" class="rows" id="rows"><tr><th>#</th><th>ברקוד / קוד</th><th>תיאור</th><th>כמות</th><th>מחיר</th><th>הנחה 1</th><th>הנחה 2</th><th>סה"כ שורה</th><th>בדיקה</th><th></th></tr>
                     <?php $v = fn($x) => $x === null || $x === '' ? '' : scan_h((string) $x);
                     foreach ($read['items'] as $i => $it): ?>
@@ -206,10 +207,95 @@ function recalc() {
     check.style.background = good ? '#e7f6ec' : '#fdecea';
     check.style.color = good ? '#15803d' : '#b42318';
 }
-// A barcode that is empty or not only digits is marked yellow (as the old screen did).
-function markBarcodes() {
-    rows.querySelectorAll('[name="items[barcode][]"]').forEach(i => i.style.background = /^\d+$/.test(i.value.trim()) ? '' : '#fff3cd');
+// The barcodes: empty or not only digits → yellow (as the old screen did). Each one is also checked
+// (barcode_check.php) — the NUMBER decides, in this order: the shop's price list (as is, or as the end
+// of a barcode) → CPD (the same) → found nowhere: a full barcode with a wrong check digit is misread,
+// anything else an alert. The name the price list / CPD has is only a hint (the tooltip); a price far
+// from the price list's cost frames the cell orange — a number that fell on another product.
+const BC_LOOK = {
+    pl:         ['',        'במחירון: '],
+    map:        ['',        'בטבלת ההמרה של החנות ← '],
+    code:       ['',        'מספר פנימי של הספק'],
+    suffix:     ['#e4d7ff', ''],        // the end of one barcode: double-click puts the full one (blue when only in CPD)
+    suffixmany: ['#ffd8a8', ''],
+    cpd:        ['#d6e9ff', 'לא במחירון החנות — מוכר ב-CPD (כנראה מוצר חדש לחנות): '],
+    bad:        ['#f8c4be', '⚠ לא נמצא, וספרת הביקורת שגויה — כמעט בטוח נקרא לא נכון. בדוק מול התמונה'],
+    unknown:    ['#ffd8a8', '⚠ לא במחירון ולא ב-CPD — בדוק מול התמונה'],
+};
+const BC_PRICE = 'inset 0 0 0 2px #e8590c';
+function bcTitle(st, look, b) {
+    let t = st.s === 'suffix' ? 'נמצא לפי סיומת: ' + b + ' ← ברקוד מלא ' + st.full + ' (' + (st.src === 'pl' ? 'במחירון' : 'ב-CPD — לא במחירון החנות') + '): ' + st.name + '\nלחיצה כפולה מחליפה לברקוד המלא'
+        : st.s === 'suffixmany' ? '⚠ כמה ברקודים מסתיימים כך — בחר לפי התמונה (הסביר ראשון):\n' + st.list.map(h => h.barcode + ' — ' + h.name + (h.cost ? ' (' + h.cost + ')' : '')).join('\n')
+        : look[1] + (st.name || '');
+    if (st.price) t += '\n⚠ המחיר לא מתאים למוצר הזה: במחירון ' + st.price + ' — אולי המספר נקרא לא נכון';
+    return t;
 }
+const bcStatus = {}, bcAsked = new Set();
+let bcTimer = null, bcPl = undefined;
+const bcKind = st => st.s === 'suffix' && st.src === 'cpd' ? 'suffixcpd' : st.s;
+function markBarcodes() {
+    const want = [], shown = [];
+    rows.querySelectorAll('[name="items[barcode][]"]').forEach(i => {
+        const b = i.value.trim().replace(/\s+/g, ''), st = bcStatus[b], look = st && BC_LOOK[st.s];
+        i.style.boxShadow = '';
+        if (!/^\d+$/.test(b)) { i.style.background = '#fff3cd'; i.title = ''; return; }
+        i.style.background = look ? (bcKind(st) === 'suffixcpd' ? '#d6e9ff' : look[0]) : '';
+        i.style.boxShadow = st && st.price ? BC_PRICE : '';
+        i.title = look ? bcTitle(st, look, b) : '';
+        if (st) { shown.push(bcKind(st)); if (st.price) shown.push('price'); }
+        else if (!bcAsked.has(b)) want.push(b);
+    });
+    if (want.length) { clearTimeout(bcTimer); bcTimer = setTimeout(() => askBarcodes(want), 400); }
+    bcSummary(shown, want.length);
+}
+// The line above the rows — the legend: each kind with its colour and how many of the table's barcodes are so.
+function bcSummary(shown, waiting) {
+    const note = document.getElementById('bcNote');
+    if (bcPl === undefined) { note.textContent = waiting ? 'בודק ברקודים מול המחירון ו-CPD…' : ''; return; }
+    const n = s => shown.filter(x => x === s).length;
+    const chip = (style, k, text) => k ? '<span style="' + style + ';border:1px solid #c8cdd5;border-radius:3px;padding:0 5px;white-space:nowrap">' + k + ' ' + text + '</span>' : '';
+    note.innerHTML = 'בדיקת ברקודים מול ' + (bcPl ? 'המחירון <span dir="ltr">' + bcPl + '</span>' : '<span class="warn">— אין מחירון לחנות —</span>') + ' ו-CPD: '
+        + [chip('background:#fff', n('pl') + n('map') + n('code'), 'במחירון'),
+           chip('background:#e4d7ff', n('suffix'), 'במחירון לפי סיומת (לחיצה כפולה ← ברקוד מלא)'),
+           chip('background:#d6e9ff', n('cpd') + n('suffixcpd'), 'לא במחירון, מוכרים ב-CPD'),
+           chip('background:#ffd8a8', n('suffixmany'), 'כמה אפשרויות לסיומת — לבחור'),
+           chip('background:#ffd8a8', n('unknown'), 'לא נמצאו — לבדוק'),
+           chip('background:#f8c4be', n('bad'), 'ספרת ביקורת שגויה'),
+           chip('background:#fff;box-shadow:' + BC_PRICE, n('price'), 'המחיר לא מתאים למוצר')].filter(Boolean).join(' ')
+        + ' <span class="mute">· מעבר עם העכבר על ברקוד מראה את השם שלו</span>';
+}
+// Each barcode's row: its text (orders a list of candidates) and net unit price (the price check).
+function bcRows() {
+    const descs = {}, prices = {};
+    rows.querySelectorAll('tr').forEach(tr => {
+        const b = tr.querySelector('[name="items[barcode][]"]');
+        if (!b) return;
+        const k = b.value.trim(), q = val(tr, 'qty'), t = val(tr, 'line_total'), p = val(tr, 'unit_price');
+        descs[k] = tr.querySelector('[name="items[description][]"]').value;
+        prices[k] = q && t !== null ? Math.abs(t / q) : p;
+    });
+    return { descs, prices };
+}
+async function askBarcodes(list) {
+    list = list.filter(b => !bcAsked.has(b));
+    if (!list.length) return;
+    list.forEach(b => bcAsked.add(b));
+    try {
+        const r = await (await fetch('barcode_check.php', { method: 'POST', body: JSON.stringify({ id: <?= json_encode($work['id']) ?>, supplier: sup.value, barcodes: list, ...bcRows() }) })).json();
+        bcPl = r._pl || null;
+        delete r._pl;
+        Object.assign(bcStatus, r);
+    } catch (e) {
+        list.forEach(b => bcAsked.delete(b));
+    }
+    markBarcodes();
+}
+// A row's price changed: its barcode is checked again (the price check).
+rows.addEventListener('change', e => {
+    if (!e.target.matches('[data-f=qty],[data-f=unit_price],[data-f=line_total]')) return;
+    const b = e.target.closest('tr').querySelector('[name="items[barcode][]"]').value.trim();
+    delete bcStatus[b]; bcAsked.delete(b); markBarcodes();
+});
 // Undo / redo: the whole table is remembered before every finished change (a cell left, a row
 // deleted or added, the discounts' sign flipped). Ctrl+Z inside a cell still undoes typing there.
 const blank = rows.querySelector('tr:nth-child(2)')?.cloneNode(true);
@@ -234,6 +320,13 @@ undoBtn.addEventListener('click', () => { if (past.length) { future.push(now); r
 redoBtn.addEventListener('click', () => { if (future.length) { past.push(now); restore(future.pop()); } });
 
 rows.addEventListener('input', () => { markBarcodes(); recalc(); });
+// A code found as the end of one barcode: double-click → the full barcode (one undoable change).
+rows.addEventListener('dblclick', e => {
+    const i = e.target.closest('[name="items[barcode][]"]'), st = i && bcStatus[i.value.trim()];
+    if (st && st.s === 'suffix') { i.value = st.full; changed(); }
+});
+// The supplier decides its own codes (the code table, Globrands' numbers): check again.
+sup.addEventListener('change', () => { for (const k in bcStatus) delete bcStatus[k]; bcAsked.clear(); markBarcodes(); });
 rows.addEventListener('change', changed);
 totalIn.addEventListener('input', recalc);
 document.getElementById('method').addEventListener('change', recalc);

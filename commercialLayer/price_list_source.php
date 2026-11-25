@@ -19,6 +19,7 @@
 
 const CL_PRICE_LIST_DIR = __DIR__ . '/price_list_files';
 const CL_ITEMS_FILE_PREFIX = 'רשימת מוצרים ומחירים';
+const CL_DEMO_PRICE_LIST = 'DemoPriceList';   // a demo's price list, "DemoPriceList ddmmyy_hhmmss.xlsx" (clFindDemoPriceList)
 
 /** The header of each field, as Comax writes it. */
 const CL_PRICE_LIST_HEADERS = [
@@ -49,6 +50,22 @@ function clFindPriceList(string $shop): ?array
         $made = (bool) preg_match('/^' . preg_quote($shop, '/') . ' (\d{6})_(\d{6})\.xlsx$/iu', $name, $m);
         $when = $made ? clStampToTime($m[1], $m[2]) : date('Y-m-d H:i:s', filemtime($f));
         if (!$best || strcmp($when, $best['when']) > 0) $best = ['path' => $f, 'name' => $name, 'made' => $made, 'when' => $when];
+    }
+    return $best;
+}
+
+/**
+ * A demo (Invoice Scan's "הדגמה"): the newest price_list_files\DemoPriceList ddmmyy_hhmmss.xlsx — for
+ * any shop; by the time in its name (another "DemoPriceList*.xlsx" by its file time). The same format
+ * as a shop's price list. ['path', 'name', 'made' => false, 'demo' => true, 'when'], or null.
+ */
+function clFindDemoPriceList(): ?array
+{
+    $best = null;
+    foreach (glob(CL_PRICE_LIST_DIR . '/' . CL_DEMO_PRICE_LIST . '*.xlsx') ?: [] as $f) {
+        $name = basename($f);
+        $when = preg_match('/^' . CL_DEMO_PRICE_LIST . ' (\d{6})_(\d{6})\.xlsx$/i', $name, $m) ? clStampToTime($m[1], $m[2]) : date('Y-m-d H:i:s', filemtime($f));
+        if (!$best || strcmp($when, $best['when']) > 0) $best = ['path' => $f, 'name' => $name, 'made' => false, 'demo' => true, 'when' => $when];
     }
     return $best;
 }
@@ -140,5 +157,6 @@ function clPriceListColumns($sheet, array $configured): array
 function clPriceListLabel(array $pl): string
 {
     $when = date('d/m/Y H:i', strtotime($pl['when']));
+    if (!empty($pl['demo'])) return "מחירון הדגמה: {$pl['name']} ($when)";
     return $pl['made'] ? "מחירון: {$pl['name']} — לפי קובץ הפריטים מקומקס מ-$when" : "מחירון: {$pl['name']} (קובץ ידני, עודכן $when)";
 }

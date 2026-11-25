@@ -18,7 +18,7 @@ $_SESSION['invoiceScanBatch'] = $batch['id'];
 scan_page_start('רשימת המסמכים');
 ?>
 <div class="card" style="overflow-x:auto">
-    <h2><?= count($batch['docs']) ?> מסמכים · חנות: <?= scan_h($batch['shop']) ?></h2>
+    <h2><?= count($batch['docs']) ?> מסמכים · חנות: <?= scan_h($batch['shop']) ?><?= scan_demo_badge($batch) ?></h2>
     <table style="width:100%">
         <tr><th>#</th><th>עמוד ראשון</th><th>ספק</th><th>תאריך</th><th>מספר</th><th>סוג</th><th>עמודים</th><th>שורות</th><th>סה"כ ללא מע"מ</th><th>מצב</th><th></th></tr>
         <?php foreach ($batch['docs'] as $i => $docId):

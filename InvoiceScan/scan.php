@@ -63,12 +63,11 @@ if (!in_array($shop, scan_shops(), true) || !$files || array_diff($files, scan_w
 }
 $_SESSION['invoiceScanShop'] = $shop;
 $day = scan_day_or_today((string) ($_POST['day'] ?? ''));   // the processing day — for every document of this read
-$_SESSION['invoiceScanDay'] = $day;
 natcasesort($files);
 $files = array_values($files);
 $docs = [];
 foreach ($files as $f) $docs[$f] = [SCAN_IN_DIR . "/$f"];
-$batch = ['id' => bin2hex(random_bytes(6)), 'shop' => $shop, 'day' => $day, 'created' => date('c'), 'files' => $files, 'pages' => [], 'docs' => []];
+$batch = ['id' => bin2hex(random_bytes(6)), 'shop' => $shop, 'day' => $day, 'demo' => !empty($_POST['demo']), 'created' => date('c'), 'files' => $files, 'pages' => [], 'docs' => []];
 scan_batch_save($batch);
 session_write_close();   // other pages of the site stay usable while this one reads
 ignore_user_abort(true);  // closing the window doesn't stop the reading — it's saved, index.php offers it
@@ -87,7 +86,7 @@ $total = count($files);
 #plist td{font-size:14px}#plist tr.wait td{color:#9aa3af}#plist tr.err td{background:#fde8e6}
 </style>
 <div class="card">
-    <h2>קורא <?= $total ?> מסמכים — <?= scan_h($shop) ?> <span class="mute" style="font-weight:400">· יום עיבוד <?= scan_h(date('d/m/Y', strtotime($day))) ?></span></h2>
+    <h2>קורא <?= $total ?> מסמכים — <?= scan_h($shop) ?> <span class="mute" style="font-weight:400">· יום עיבוד <?= scan_h(date('d/m/Y', strtotime($day))) ?></span><?= scan_demo_badge($batch) ?></h2>
     <div class="prog"><div id="pBar"></div></div>
     <div id="pText" class="mute">מתחיל… (6 מסמכים במקביל; כל מסמך כ-20–40 שניות)</div>
     <p class="mute" style="margin-top:8px">אפשר לסגור את החלון — הקריאה ממשיכה ונשמרת. אחר כך: מסך הפתיחה ← "קריאות שלא הושלמו".</p>

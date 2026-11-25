@@ -52,7 +52,7 @@ scan_page_start('בחירת מסמכים');
             <?php foreach ($openBatches as $b): ?>
                 <tr>
                     <td><?= scan_h(date('d/m/Y H:i', strtotime($b['created']))) ?></td>
-                    <td><?= scan_h($b['shop']) ?></td>
+                    <td><?= scan_h($b['shop']) ?><?= scan_demo_badge($b) ?></td>
                     <td><?= scan_h(date('d/m/Y', strtotime(scan_day_or_today($b['day'] ?? '')))) ?></td>
                     <td><?= $b['files'] ?></td>
                     <td><?= $b['finished'] ? '<span class="ok">✔ נקראו כולם</span>' . ($b['errors'] ? ' · <span class="warn">' . $b['errors'] . ' לא נקראו</span>' : '') : 'נקראו ' . $b['read'] . ' מתוך ' . $b['files'] . ' — הקריאה רצה' ?></td>
@@ -98,9 +98,19 @@ scan_page_start('בחירת מסמכים');
         <!-- The processing day: the day the documents are entered into Comax (prices, new products) —
              not the invoices' own dates. The archive folder on Z is by it ("dd-mm-yy IN"). -->
         <label style="margin-right:18px">יום עיבוד:
-            <input type="date" name="day" value="<?= scan_h(scan_day_or_today($_SESSION['invoiceScanDay'] ?? '')) ?>" required>
+            <input type="date" name="day" value="<?= scan_h(date('Y-m-d')) ?>" required>
         </label>
         <small class="mute">היום שבו המסמכים נקלטים לקומקס — לא התאריך שעל החשבוניות. לפיו נשמרים בארכיון ("dd-mm-yy IN").</small>
+        <!-- A demo (for showing the system): the same files from preProcessDir, prices from
+             commercialLayer/price_list_files/DemoPriceList ddmmyy_hhmmss.xlsx, the results to
+             Z:\RetailomaticsCloud\RetailomaticsDemo\<shop>\Invoices\…, the code table not written,
+             BOpack and the Gateway as usual. -->
+        <?php require_once SCAN_ROOT . '/commercialLayer/price_list_source.php'; $demoPl = clFindDemoPriceList(); ?>
+        <div style="margin-top:12px">
+            <label><input type="checkbox" name="demo" value="1"> <b>הדגמה</b></label>
+            <small class="mute">— המחירים מ-<?= $demoPl ? '<span dir="ltr">' . scan_h($demoPl['name']) . '</span>' : '<span class="warn">אין קובץ DemoPriceList ב-commercialLayer/price_list_files</span>' ?>;
+                הקבצים נשמרים ב-RetailomaticsDemo; טבלת ההמרה לא משתנה; BOpack וה-Gateway כרגיל.</small>
+        </div>
         <!-- New products without a barcode (the supplier's own code, M3100) get the next free number
              after this one — commercialLayer/code_map.php. Saved per shop on change. -->
         <div id="cmBox" style="margin-top:12px;display:none">

@@ -18,7 +18,7 @@ seriesPageHead('סדרות מוצרים');
         $newer = $data && $dl && $dl['name'] !== $data['meta']['source'];
     ?>
     <tr>
-        <td><strong><?= h($shop) ?></strong></td>
+        <td><strong><?= h(seriesShopLabel($shop)) ?></strong></td>
         <td>
             <?php if ($data): ?>
                 <span class="ok">חולק לסדרות <?= h(date('d/m/Y H:i', strtotime($data['meta']['built']))) ?></span>
@@ -46,6 +46,7 @@ seriesPageHead('סדרות מוצרים');
             <?php if ($data): ?>
             <a class="btn" href="view.php?shop=<?= urlencode($shop) ?>">פתח</a>
             <a class="btn light" href="export.php?shop=<?= urlencode($shop) ?>">ייצוא לאקסל</a>
+            <a class="btn light" href="price_series.php?shop=<?= urlencode($shop) ?>">שינוי מחיר סדרה</a>
             <?php endif; ?>
             <?php $w = count(seriesWaitingLoad($shop)); if ($w): ?><a class="btn light" href="waiting.php?shop=<?= urlencode($shop) ?>">מחכים למחיר (<?= $w ?>)</a><?php endif; ?>
         </td>

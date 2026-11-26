@@ -32,6 +32,19 @@ function seriesShops(): array
     return $shops;
 }
 
+/** The shop's name for people: ShopHebrewName in shops_V2.json, else the ShopName. */
+function seriesShopLabel(string $shop): string
+{
+    static $map = null;
+    if ($map === null) {
+        $map = [];
+        foreach (json_decode((string) @file_get_contents(__DIR__ . '/../configDir/shops_V2.json'), true) ?: [] as $x) {
+            if (!empty($x['ShopName'])) $map[$x['ShopName']] = trim((string) ($x['ShopHebrewName'] ?? '')) ?: $x['ShopName'];
+        }
+    }
+    return $map[$shop] ?? $shop;
+}
+
 function seriesListDir(string $shop, string $drive = 'Z'): string
 {
     return strtoupper($drive) . ':/RetailomaticsCloud/RetailomaticsArchive/' . basename($shop) . '/ProductsList';

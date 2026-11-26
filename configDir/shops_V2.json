@@ -1,6 +1,7 @@
 [
   {
     "ShopName": "CountryMZ",
+    "ShopHebrewName": "קאנטרי מבשרת",
     "BackOfficeType": "Comax",
     "ReplaceBarcodeToERP": "YES",
     "PriceListColumns": {
@@ -57,6 +58,7 @@
   },
   {
     "ShopName": "MyShop",
+    "ShopHebrewName": "מיי שופ",
     "BackOfficeType": "Comax",
     "ReplaceBarcodeToERP": "YES",
     "PriceListColumns": {
@@ -113,6 +115,7 @@
   },
   {
     "ShopName": "BernardYahud",
+    "ShopHebrewName": "סופר ברנהרד",
     "BackOfficeType": "Comax",
     "ReplaceBarcodeToERP": "YES",
     "PriceListColumns": {
@@ -169,6 +172,7 @@
   },
   {
     "ShopName": "YBC",
+    "ShopHebrewName": "יוסי בן כהן",
     "BackOfficeType": "Comax",
     "ReplaceBarcodeToERP": "YES",
     "PriceListColumns": {
@@ -225,6 +229,7 @@
   },
   {
     "ShopName": "MazuzHolon",
+    "ShopHebrewName": "מזוז חולון",
     "BackOfficeType": "All4shops",
     "ReplaceBarcodeToERP": "NO",
     "PriceListColumns": {

@@ -109,6 +109,9 @@ function parseCHP($data) {
     }
     // CPD: not sold in Tel Aviv — the min / max are the national range
     $out['national'] = !empty($data['national']);
+    // How many stores the min / max come from — shown as "(X)" after an out-of-range warning,
+    // so one store's price is not read like a whole market's
+    $out['stores'] = is_array($data['national'] ?? null) ? (int) ($data['national']['stores'] ?? 0) : count($prices);
     return $out;
 }
 
@@ -251,6 +254,7 @@ foreach ($results as $r) {
     $sheet->setCellValueExplicit('C' . $row, $r['returnedBarcode'], DataType::TYPE_STRING);
     $sheet->setCellValue('D' . $row, $r['maxPrice']);
     $sheet->setCellValue('E' . $row, $r['minPrice']);
+    $sheet->setCellValue('L' . $row, $r['stores'] ?: null);   // working data: the stores behind D/E (cleared at the final save)
     if (!empty($r['national'])) {   // national range (no Tel Aviv store sells it): yellow + a note
         $sheet->getStyle("D{$row}:E{$row}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('FFF3B0');
         $sheet->getComment("D{$row}")->getText()->createTextRun('מחיר ארצי — המוצר לא נמכר בתל אביב');
@@ -349,6 +353,7 @@ function priceStatus($r) {
             $msg = "{$r['hebrewName']} ({$r['inputBarcode']}) — מחיר מכירה " . number_format($r['salePrice'],2) . " גבוה ממקסימום " . number_format($w['max'],2) . " ב CPD";
         else
             $msg = "{$r['hebrewName']} ({$r['inputBarcode']}) — מחיר מכירה " . number_format($r['salePrice'],2) . " נמוך ממינימום " . number_format($w['min'],2) . " ב CPD";
+        if (!empty($r['stores'])) $msg .= " ({$r['stores']})";
     ?>
     <div class="warn-row"><?= htmlspecialchars($msg) ?></div>
     <?php endforeach; ?>

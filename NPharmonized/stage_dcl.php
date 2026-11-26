@@ -62,8 +62,10 @@ foreach ($products as $p) {
     $minP     = trim((string)$sheet->getCell('E' . $row)->getValue());
     $rawF     = trim((string)$sheet->getCell('F' . $row)->getValue());
     $saleP    = (float)$rawF;
+    $stores   = (int)$sheet->getCell('L' . $row)->getValue();   // stores behind the CPD min / max (stage_chpf)
     if ($rawF !== '' && !is_numeric($rawF)) {   // "X" — the customer wrote סדרה: priced on this screen
-        $priceChecks[$row] = ['barcode' => $barcode, 'sale' => 0, 'status' => 'x'];
+        // still checked against CPD: not found there may be a misread barcode (FTP), like any row
+        $priceChecks[$row] = ['barcode' => $barcode, 'sale' => 0, 'status' => 'x', 'cpdNa' => ($maxP === '' || $maxP === 'NA' || $minP === '' || $minP === 'NA')];
     } elseif ($maxP === '' || $maxP === 'NA' || $minP === '' || $minP === 'NA') {
         $priceChecks[$row] = ['barcode' => $barcode, 'sale' => $saleP, 'status' => 'na'];
     } else {
@@ -72,8 +74,11 @@ foreach ($products as $p) {
         if ($saleP > $max)     $priceChecks[$row] = ['barcode' => $barcode, 'sale' => $saleP, 'max' => $max, 'min' => $min, 'status' => 'above'];
         elseif ($saleP < $min) $priceChecks[$row] = ['barcode' => $barcode, 'sale' => $saleP, 'max' => $max, 'min' => $min, 'status' => 'below'];
         else                   $priceChecks[$row] = ['barcode' => $barcode, 'sale' => $saleP, 'max' => $max, 'min' => $min, 'status' => 'ok'];
+        $priceChecks[$row]['stores'] = $stores;
     }
 }
+/** " (X)" — how many stores the CPD range comes from, when known. */
+function npStores(?int $n): string { return $n ? " ({$n})" : ''; }
 $pcNa       = count(array_filter($priceChecks, fn($c) => $c['status'] === 'na'));
 $pcOk       = count(array_filter($priceChecks, fn($c) => $c['status'] === 'ok'));
 $pcWarn     = array_filter($priceChecks, fn($c) => in_array($c['status'], ['above', 'below']));
@@ -114,7 +119,9 @@ foreach ($products as $p) {
 
     // "Failed to pass" (FTP): checksum failed, OR CHPF returned no data (na),
     // OR the sale price is outside the CHP min/max range.
-    $isFtp = !$checksumOk || !in_array($status, ['ok', 'x'], true);
+    // An X row (priced by series) is not checked for price, but is for CPD data.
+    $cpdNa = $status === 'na' || !empty($priceChecks[$row]['cpdNa']);
+    $isFtp = !$checksumOk || $cpdNa || !in_array($status, ['ok', 'x'], true);
 
     $finalRows[] = [
         'row'        => $row,
@@ -129,6 +136,8 @@ foreach ($products as $p) {
         'fname'      => $fname,
         'isFtp'      => $isFtp,
         'isX'        => $status === 'x',
+        'cpdNa'      => $cpdNa,
+        'stores'     => $priceChecks[$row]['stores'] ?? null,
     ];
 }
 $ftpRows = array_values(array_filter($finalRows, fn($r) => $r['isFtp']));
@@ -305,9 +314,9 @@ $ftpRows = array_values(array_filter($finalRows, fn($r) => $r['isFtp']));
         $rowName = null;
         foreach ($finalRows as $fr) { if ($fr['row'] === $row) { $rowName = $fr['name']; break; } }
         if ($w['status'] === 'above')
-            $warnLines[] = "{$rowName} ({$w['barcode']}) — מחיר מכירה " . number_format($w['sale'],2) . " גבוה ממקסימום " . number_format($w['max'],2) . " ב CPD";
+            $warnLines[] = "{$rowName} ({$w['barcode']}) — מחיר מכירה " . number_format($w['sale'],2) . " גבוה ממקסימום " . number_format($w['max'],2) . " ב CPD" . npStores($w['stores'] ?? null);
         else
-            $warnLines[] = "{$rowName} ({$w['barcode']}) — מחיר מכירה " . number_format($w['sale'],2) . " נמוך ממינימום " . number_format($w['min'],2) . " ב CPD";
+            $warnLines[] = "{$rowName} ({$w['barcode']}) — מחיר מכירה " . number_format($w['sale'],2) . " נמוך ממינימום " . number_format($w['min'],2) . " ב CPD" . npStores($w['stores'] ?? null);
     }
 ?>
 <div class="warn-box">
@@ -335,9 +344,9 @@ $ftpRows = array_values(array_filter($finalRows, fn($r) => $r['isFtp']));
     function ftpReasons(array $r): array {
         $reasons = [];
         if (!$r['checksumOk'])       $reasons[] = 'ביקורת ספרה נכשלה';
-        if ($r['status'] === 'na')   $reasons[] = 'לא נמצאו נתוני CPD';
-        if ($r['status'] === 'above') $reasons[] = 'מחיר גבוה ממקסימום CPD';
-        if ($r['status'] === 'below') $reasons[] = 'מחיר נמוך ממינימום CPD';
+        if ($r['cpdNa'])            $reasons[] = 'לא נמצאו נתוני CPD';
+        if ($r['status'] === 'above') $reasons[] = 'מחיר גבוה ממקסימום CPD' . npStores($r['stores']);
+        if ($r['status'] === 'below') $reasons[] = 'מחיר נמוך ממינימום CPD' . npStores($r['stores']);
         return $reasons;
     }
 ?>

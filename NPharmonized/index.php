@@ -15,7 +15,7 @@ $today = date('Y-m-d');
 <html lang="he" dir="rtl">
 <head>
     <meta charset="UTF-8">
-    <title>NP Harmonized – התחלה</title>
+    <title>עדכון מוצרים ומחירים</title>
     <style>
         body { font-family: Arial, sans-serif; background: #f4f4f4; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
         .card { background: #fff; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.15); padding: 60px 75px; width: 690px; }
@@ -42,7 +42,7 @@ $today = date('Y-m-d');
 </head>
 <body>
 <div class="card">
-    <h2>NP Harmonized</h2>
+    <h2>עדכון מוצרים ומחירים</h2>
     <form action="confirm.php" method="post">
 
         <label for="date">תאריך עיבוד</label>

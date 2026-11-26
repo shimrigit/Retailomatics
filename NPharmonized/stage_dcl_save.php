@@ -94,14 +94,15 @@ foreach ($rows as $row) {
     $maxP  = trim((string)$sheet->getCell('D' . $row)->getValue());
     $minP  = trim((string)$sheet->getCell('E' . $row)->getValue());
     $saleP = (float)$sheet->getCell('F' . $row)->getValue();
+    $stores = (int)$sheet->getCell('L' . $row)->getValue();   // stores behind the CPD min / max (stage_chpf)
 
     if ($maxP === '' || $maxP === 'NA' || $minP === '' || $minP === 'NA') {
         $status = 'na'; $pcNa++;
     } else {
         $max = (float)str_replace(',', '', $maxP);
         $min = (float)str_replace(',', '', $minP);
-        if ($saleP > $max)     { $status = 'above'; $pcWarn[] = ['name' => $name, 'barcode' => $barcode, 'sale' => $saleP, 'max' => $max, 'min' => $min]; }
-        elseif ($saleP < $min) { $status = 'below'; $pcWarn[] = ['name' => $name, 'barcode' => $barcode, 'sale' => $saleP, 'max' => $max, 'min' => $min, 'isBelow' => true]; }
+        if ($saleP > $max)     { $status = 'above'; $pcWarn[] = ['name' => $name, 'barcode' => $barcode, 'sale' => $saleP, 'max' => $max, 'min' => $min, 'stores' => $stores]; }
+        elseif ($saleP < $min) { $status = 'below'; $pcWarn[] = ['name' => $name, 'barcode' => $barcode, 'sale' => $saleP, 'max' => $max, 'min' => $min, 'stores' => $stores, 'isBelow' => true]; }
         else                   { $status = 'ok'; $pcOk++; }
     }
 
@@ -112,6 +113,7 @@ foreach ($rows as $row) {
     $sheet->setCellValue('D' . $row, null);
     $sheet->setCellValue('E' . $row, null);
     $sheet->setCellValue('K' . $row, null);
+    $sheet->setCellValue('L' . $row, null);
 
     $finalRows[] = [
         'barcode'    => $barcode,
@@ -255,9 +257,9 @@ $statusClass = ['ok' => 'st-ok', 'above' => 'st-bad', 'below' => 'st-bad', 'na' 
     $warnLines = [];
     foreach ($pcWarn as $w) {
         if (!empty($w['isBelow']))
-            $warnLines[] = "{$w['name']} ({$w['barcode']}) — מחיר מכירה " . number_format($w['sale'],2) . " נמוך ממינימום " . number_format($w['min'],2) . " ב CPD";
+            $warnLines[] = "{$w['name']} ({$w['barcode']}) — מחיר מכירה " . number_format($w['sale'],2) . " נמוך ממינימום " . number_format($w['min'],2) . " ב CPD" . ($w['stores'] ? " ({$w['stores']})" : '');
         else
-            $warnLines[] = "{$w['name']} ({$w['barcode']}) — מחיר מכירה " . number_format($w['sale'],2) . " גבוה ממקסימום " . number_format($w['max'],2) . " ב CPD";
+            $warnLines[] = "{$w['name']} ({$w['barcode']}) — מחיר מכירה " . number_format($w['sale'],2) . " גבוה ממקסימום " . number_format($w['max'],2) . " ב CPD" . ($w['stores'] ? " ({$w['stores']})" : '');
     }
     $copyText = "שים לב ל " . count($pcWarn) . " מוצרים עם מחירים מחוץ לטווח CPD\n" . implode("\n", $warnLines);
 ?>

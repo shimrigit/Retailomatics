@@ -1,0 +1,8 @@
+{
+    "smtp_host": "smtp.zoho.com",
+    "smtp_port": 465,
+    "username": "shimri@retailomatics.com",
+    "app_password": "xxxx xxxx xxxx",
+    "from_name": "שמרי - ריטיילומטיקס",
+    "bcc": "shimri@retailomatics.com"
+}

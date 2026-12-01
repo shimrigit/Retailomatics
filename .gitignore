@@ -14,3 +14,12 @@ whatsapp_app/config.json
 
 # POAgent login state (lib/UserAccess.php)
 POAgent/user_access.json*
+
+# POAgent: users' e-mails / purchasing managers, the mail config (password), the notifications kept
+POAgent/user_profiles.json*
+POAgent/notify_config.json
+POAgent/NotifyOutbox/
+
+# InvoiceSplit: the send list (phones, e-mails) and the mail password
+configDir/*_invoice_recipients.json*
+InvoiceSplit/mail_config.json

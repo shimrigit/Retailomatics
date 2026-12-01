@@ -12,6 +12,7 @@ if (!in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true) || !emp
 session_start();
 require_once __DIR__ . '/lib/ui_common.php';
 require_once __DIR__ . '/lib/UserAccess.php';
+require_once __DIR__ . '/lib/UserProfiles.php';
 if (!empty($_SESSION['poagent_mobile'])) {
     http_response_code(403);
     exit('Available on the desktop only.');
@@ -77,6 +78,21 @@ function users_app_index(array $apps): int
     throw new RuntimeException('האפליקציה poagent לא נמצאה ב-apps.json');
 }
 
+/** The row's מנהל רכש / מייל / רשימות (lib/UserProfiles.php), from the posted form. */
+function users_save_profile(string $id): void
+{
+    poagent_profile_save($id, !empty($_POST['pm']), (string) ($_POST['email'] ?? ''), (array) ($_POST['lists'] ?? []));
+}
+
+function users_profile_note(string $id): string
+{
+    $p = poagent_profile($id);
+    $bits = [];
+    if (!empty($p['pm'])) $bits[] = poagent_is_bou($id) ? 'מנהל רכש' : 'מנהל רכש — לא פעיל: רק BOU יכול להיות מנהל רכש';
+    if (!empty($p['email'])) $bits[] = $p['email'];
+    return $bits ? ' · ' . implode(' · ', $bits) : '';
+}
+
 $message = $error = null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // One writer at a time (two tabs saving together).
@@ -123,7 +139,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!in_array($id, POAGENT_USERS, true)) throw new RuntimeException('משתמש לא מוכר');
             $roles[$id] = $role;
             users_write_json(POAGENT_ROLES_FILE, $roles);
-            $message = "התפקיד של {$id} עודכן ל-" . strtoupper($role);
+            users_save_profile($id);
+            $message = "{$id} עודכן: " . strtoupper($role) . users_profile_note($id);
         } else {
             $id = $action === 'add' ? users_phone_to_id((string) ($_POST['phone'] ?? '')) : (string) ($_POST['id'] ?? '');
             if (!$id || !preg_match('/^9725\d{8}$/', $id)) throw new RuntimeException('מספר טלפון לא תקין — בפורמט 05X-XXXXXXX');
@@ -135,6 +152,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($action === 'delete') {
                 if ($pos !== null) array_splice($senders, $pos, 1);
                 unset($roles[$id]);
+                poagent_profile_save($id, false, '', []);
                 $message = 'המשתמש ' . users_id_to_phone($id) . ' הוסר — הבוט לא יענה לו יותר';
             } else {
                 if (!users_valid_name($name)) throw new RuntimeException('שם לא תקין — שם בעברית, 2–30 תווים');
@@ -142,7 +160,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $entry = ['number' => $id, 'name' => $name];
                 if ($pos === null) $senders[] = $entry; else $senders[$pos] = $entry;
                 $roles[$id] = $role;
-                $message = ($action === 'add' ? 'נוסף: ' : 'עודכן: ') . "{$name} · " . users_id_to_phone($id) . ' · ' . strtoupper($role);
+                users_save_profile($id);
+                $message = ($action === 'add' ? 'נוסף: ' : 'עודכן: ') . "{$name} · " . users_id_to_phone($id) . ' · ' . strtoupper($role) . users_profile_note($id);
             }
             $apps['apps'][$ai]['allowed_senders'] = array_values($senders);
             users_write_json(POAGENT_APPS_FILE, $apps, 2);
@@ -176,6 +195,21 @@ $roleOf = fn($id) => strtolower((string) ($roles[$id] ?? '')) === 'bou' ? 'bou' 
 $roleSelect = fn($current, $form) => '<select form="' . htmlspecialchars($form) . '" name="role" style="margin:0;padding:8px;font-size:16px">'
     . '<option value="fu"' . ($current === 'fu' ? ' selected' : '') . '>FU – שטח</option>'
     . '<option value="bou"' . ($current === 'bou' ? ' selected' : '') . '>BOU – משרד</option></select>';
+
+// מנהל רכש / מייל / רשימות תפוצה (lib/UserProfiles.php) — saved with the row's שמור.
+$profileCells = function (string $id, string $form): string {
+    $p = poagent_profile($id);
+    $f = htmlspecialchars($form);
+    $html = '<td style="text-align:center"><input form="' . $f . '" type="checkbox" name="pm" value="1"' . (!empty($p['pm']) ? ' checked' : '')
+        . ' style="width:20px;height:20px;margin:0" title="מנהל רכש — רק למשתמש BOU"></td>';
+    $html .= '<td><input form="' . $f . '" type="email" name="email" value="' . htmlspecialchars((string) ($p['email'] ?? '')) . '" placeholder="מייל" style="margin:0;padding:8px;font-size:15px;direction:ltr;min-width:190px"></td>';
+    $html .= '<td style="white-space:nowrap;font-size:14px">';
+    foreach (POAGENT_NOTIFY_LISTS as $k => $label) {
+        if ($k === 'purchasing_managers') continue;
+        $html .= '<label style="display:block"><input form="' . $f . '" type="checkbox" name="lists[]" value="' . $k . '"' . (in_array($k, (array) ($p['lists'] ?? []), true) ? ' checked' : '') . ' style="width:auto;margin:0 0 0 4px">' . htmlspecialchars($label) . '</label>';
+    }
+    return $html . '</td>';
+};
 
 // Connection status (lib/UserAccess.php), in Israel time.
 $access = poagent_access_read();
@@ -243,8 +277,21 @@ $waModeSelect = function (string $id, string $who) use ($access): string {
     return $html . '</select>';
 };
 
-poagent_render_head('POAgent – משתמשים', 1100);
+poagent_render_head('POAgent – משתמשים', 1640);
 ?>
+<style>
+    /* the users tables are wide: a wider card, less side padding, and a scroll inside the card (never past it) */
+    .card { padding: 34px 20px; max-width: 98vw; }
+    .utable table { font-size: 15px; }
+    .utable td, .utable th { padding: 6px 7px; }
+    .utable { overflow-x: auto; margin-bottom: 24px; }
+    .utable table { margin-bottom: 0; }
+    .utable td.conn { min-width: 150px; max-width: 200px; white-space: normal; }
+    .utable input[name=name] { min-width: 110px; }
+    .utable select[name=role] { min-width: 128px; }
+    .utable input[name=email] { min-width: 180px; }
+    .utable td label { white-space: nowrap; }
+</style>
 <h2>משתמשים</h2>
 <div class="poagent-nav"><a class="btn secondary" href="main_menu.php">← תפריט ראשי</a></div>
 
@@ -253,12 +300,13 @@ poagent_render_head('POAgent – משתמשים', 1100);
 
 <p class="muted">
     <b>FU</b> (שטח) — יוצר הזמנות ומצלם תעודות משלוח. <b>BOU</b> (משרד) — גם מריץ OCR, בודק וסוגר.<br>
+    <b>מנהל רכש</b> (רק BOU) — מאשר הזמנות של אחרים; ההזמנות שלו מאושרות בעצמן. <b>מייל</b> ו<b>נוטיפיקציות</b> — לאן נשלחות ההודעות (<a href="notifications.php">נוטיפיקציות</a>).<br>
     משתמש בטלפון נכנס דרך וואטסאפ למספר של POAgent (052-2649555) — הבוט עונה רק למספרים ברשימה, ופונה אליהם בשם שכאן.
 </p>
 
 <h3>משתמשי טלפון</h3>
-<table>
-    <tr><th>שם</th><th>טלפון</th><th>תפקיד</th><th></th><th>חיבור</th><th></th><th title="מה הבוט עושה כשהמשתמש כותב לו">וואטסאפ</th></tr>
+<div class="utable"><table>
+    <tr><th>שם</th><th>טלפון</th><th>תפקיד</th><th title="רק BOU">מנהל רכש</th><th>מייל</th><th>נוטיפיקציות</th><th></th><th>חיבור</th><th></th><th title="מה הבוט עושה כשהמשתמש כותב לו">וואטסאפ</th></tr>
     <?php foreach (array_keys($users) as $n => $id): $u = $users[$id]; $fid = "u{$n}"; ?>
         <tr>
                 <td><form id="<?= $fid ?>" method="post"><input type="hidden" name="id" value="<?= htmlspecialchars($id) ?>"></form>
@@ -266,12 +314,13 @@ poagent_render_head('POAgent – משתמשים', 1100);
                     <?php if (!$u['allowed']): ?><div class="muted">לא ברשימת הבוט — שמירה תוסיף אותו</div><?php endif; ?></td>
                 <td style="direction:ltr;text-align:right;white-space:nowrap"><?= htmlspecialchars(users_id_to_phone($id)) ?></td>
                 <td><?= $roleSelect($roleOf($id), $fid) ?></td>
+                <?= $profileCells($id, $fid) ?>
                 <td style="white-space:nowrap">
                     <button form="<?= $fid ?>" type="submit" name="action" value="save" style="display:inline-block;width:auto;padding:8px 14px;font-size:15px;margin:0">שמור</button>
                     <button form="<?= $fid ?>" type="submit" name="action" value="delete" formnovalidate style="display:inline-block;width:auto;padding:8px 14px;font-size:15px;margin:0;background:#c0392b"
                         onclick="return confirm('להסיר את <?= htmlspecialchars(addslashes($u['name'] ?: users_id_to_phone($id))) ?>? הבוט לא יענה לו יותר.')">הסר</button>
                 </td>
-                <td><?= $statusCell($id) ?></td>
+                <td class="conn"><?= $statusCell($id) ?></td>
                 <td style="white-space:nowrap"><?= $accessButtons($id, $u['name'] ?: users_id_to_phone($id)) ?></td>
                 <td><?= $waModeSelect($id, $u['name'] ?: users_id_to_phone($id)) ?></td>
         </tr>
@@ -281,25 +330,27 @@ poagent_render_head('POAgent – משתמשים', 1100);
             <td><input form="uadd" type="text" name="phone" placeholder="05X-XXXXXXX" pattern="\s*05\d-?\s*\d{7}\s*" title="05X-XXXXXXX"
                 style="margin:0;padding:8px;font-size:16px;direction:ltr;text-align:right" required></td>
             <td><?= $roleSelect('fu', 'uadd') ?></td>
+            <?= $profileCells('', 'uadd') ?>
             <td><button form="uadd" type="submit" name="action" value="add" style="display:inline-block;width:auto;padding:8px 14px;font-size:15px;margin:0;background:#2e7d32">➕ הוסף</button></td>
             <td></td><td></td><td></td>
     </tr>
-</table>
+</table></div>
 
 <h3>משתמשי מחשב</h3>
-<table>
-    <tr><th>משתמש</th><th>תפקיד</th><th></th><th>חיבור</th><th></th></tr>
+<div class="utable"><table>
+    <tr><th>משתמש</th><th>תפקיד</th><th title="רק BOU">מנהל רכש</th><th>מייל</th><th>נוטיפיקציות</th><th></th><th>חיבור</th><th></th></tr>
     <?php foreach (POAGENT_USERS as $id): ?>
         <tr>
                 <td><form id="d_<?= htmlspecialchars($id) ?>" method="post"><input type="hidden" name="action" value="desktop_role">
                     <input type="hidden" name="id" value="<?= htmlspecialchars($id) ?>"></form><?= htmlspecialchars($id) ?></td>
                 <td><?= $roleSelect($roleOf($id), "d_$id") ?></td>
+                <?= $profileCells($id, "d_$id") ?>
                 <td><button form="d_<?= htmlspecialchars($id) ?>" type="submit" style="display:inline-block;width:auto;padding:8px 14px;font-size:15px;margin:0">שמור</button></td>
-                <td><?= $statusCell($id) ?></td>
+                <td class="conn"><?= $statusCell($id) ?></td>
                 <td style="white-space:nowrap"><?= $accessButtons($id, $id) ?></td>
         </tr>
     <?php endforeach; ?>
-</table>
+</table></div>
 
 <?php
 // Recent logins — read from the login log (lib/UserAccess.php: poagent_login_log), last 7 days.

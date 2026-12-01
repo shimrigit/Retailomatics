@@ -1,0 +1,8 @@
+{
+    "enabled": true,
+    "smtp_host": "smtp.gmail.com",
+    "smtp_port": 465,
+    "username": "your-account@gmail.com",
+    "app_password": "xxxx xxxx xxxx xxxx",
+    "from_name": "POAgent – ריטיילומטיקס"
+}

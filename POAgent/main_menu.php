@@ -29,6 +29,8 @@ poagent_render_head('POAgent – תפריט ראשי');
 <?php else: ?>
 <a class="btn secondary" href="users.php">👥 משתמשים והרשאות</a>
 <div class="row-gap"></div>
+<a class="btn secondary" href="notifications.php">🔔 נוטיפיקציות</a>
+<div class="row-gap"></div>
 <a class="btn secondary" href="index.php?logout=1">🚪 יציאה / החלף משתמש</a>
 <?php endif; ?>
 

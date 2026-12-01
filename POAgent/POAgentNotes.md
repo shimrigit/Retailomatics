@@ -1803,3 +1803,40 @@ It is method D with one more way to give the list (`data.bench.mode` = `e`, PO `
   a word one letter off counting. One → chosen, several → the list to tap. The bot writes "🎙️ שמעתי: …" first.
 - Nov 16: "ביטול" always asks "לבטל את ההזמנה?" (also before a supplier is chosen); after [כן, לבטל] the
   conversation is parked — the next message gets the first question (order / delivery note). Methods A, D, E.
+
+## 12. Purchasing manager, approvals, alternatives, notifications (started Nov 30, 2026)
+
+The customer's next requirements, built **in stages** by explicit request (each one debugged before the next):
+
+| # | Stage | Status |
+|---|---|---|
+| 0א | "מנהל רכש" permission (BOU only), e-mail per user, distribution lists, one notification component (kept in an outbox until mail is connected) | ✅ Nov 30 |
+| 0ב | Sending for real: Gmail SMTP with an app password (`notify_config.json`) — later WhatsApp, same component | waiting for the app password |
+| 1 | Price 0 = "מיטבי" everywhere (catalog, order screens, totals) | — |
+| 2 | Linking between price lists (a feature of its own): a snapshot of the price lists + what changed → "קישור מחדש"; automatic by Priority מק"ט, suggestions by name, manual; groups; re-linking keeps earlier decisions; `alternatives(line)` | waiting for a Priority export sample |
+| 3 | Purchasing-manager approval: an order (not a PM's own) → "ממתינה לאישור" + mail to all PMs; PM sees per line "cheaper elsewhere"; approve / edit (no price change); PDF after approval; Priority only after approval | — |
+| 4 | Duplicate an order to other suppliers (partial orders by the linked items) | — |
+| 5 | DN with a quantity / price different from the order or the agreed price list → mail to "פערים בתעודות" | — |
+| 6 | PM decisions: close a partly received order ("סגורה בהחלטה"); over-delivery → a complementary order, or close and handle outside | — |
+| 7 | Order status report A–G + price-gap flag (yes + how much / no), by dates or open only, Excel | — |
+
+**Decisions (Nov 30, 2026):**
+- Only a **מנהל רכש** links price lists (the user is one, to test; an "admin" role will come later).
+- Every order needs a PM's approval **except** orders made by a PM. Orders already open when approval starts are approved automatically.
+- Duplicating an order does **not** take items off the original: each copy is a separate order the PM edits, sends or cancels; the PM may take items off the original by hand or cancel it. The same item may end up in more than one order.
+- "Cheaper" = by price-list price; a supplier at "מיטבי" (price 0) counts as an alternative.
+- Products in a different size / pack are **not** the same product (never linked).
+- An order line priced 0 / "מיטבי" that arrives with a price is not a price gap.
+- Notifications: e-mail for now (WhatsApp needs Meta's approval). Mail: the Retailomatics Gmail with an app password (simplest; Zoho would need DNS work for a channel that will be replaced). Test recipient: the user.
+- Price lists: still the `SuppliersDB` folder (unpacked by hand from Priority's Excel). **Found:** the "ברקוד" column is Priority's מק"ט, and the files are by *preferred supplier* — 4,051 items, only 70 under more than one supplier — so alternatives would be found almost only by manual links. **Recommended:** one export of Priority's *supplier price lists* (item × supplier × price) instead of a folder; `SupplierStore` would read it, the rest unchanged. The user is checking what Priority exports.
+
+### Stage 0א — purchasing manager, e-mails, distribution lists, Notifier (Nov 30, 2026)
+- **`lib/UserProfiles.php` + `user_profiles.json`** (git-ignored: e-mail addresses): `{id: {pm, email, lists}}`. `poagent_is_purchasing_manager()` = pm **and** BOU (a pm flag on an FU is ignored; the save message says so). Lists (`POAGENT_NOTIFY_LISTS`): `purchasing_managers` (= every PM, not chosen per user) and `dn_variance` ("פערים בתעודות", ticked per user). `poagent_list_members()`.
+- **`users.php`**: three columns per phone / desktop user — מנהל רכש (checkbox), מייל, נוטיפיקציות (list checkboxes) — saved with the row's existing שמור; removing a user removes the profile.
+- **`lib/Notifier.php`**: `poagent_notify($listOrUserIds, $subject, $text, $link, $meta)` — every notification is kept in `NotifyOutbox/<time>_<id>.json` (git-ignored) with recipients and result (`kept` / `sent` / `failed` / `no_recipients`); never throws for a delivery problem. Channel: `email` when `notify_config.json` (git-ignored; `notify_config.example.json` shows the shape) is complete and enabled, else `outbox`. `poagent_smtp_send()`: a small SMTP client (implicit TLS 465, AUTH LOGIN, UTF-8 subject/body, base64) — no library.
+- **`notifications.php`** (this computer only, menu "🔔 נוטיפיקציות"): channel state, each list's members and e-mails, "שלח הודעת בדיקה" per list, the latest 40 notifications (subject, text, recipients, result).
+- **Verified:** headless — the user (שמרי, BOU) set as מנהל רכש + shimri.lotan@gmail.com + פערים בתעודות from users.php (apps.json / user_roles.json unchanged); a test to each list → kept in the outbox with the right recipient. SMTP client against smtp.gmail.com:465 with a fake login: TLS + greeting + AUTH reached, refused with 535 BadCredentials (as expected). **Not yet sent for real** (needs the app password).
+
+### Priority's item export, and a demo supplier for alternatives (Nov 30, 2026)
+- **Priority export checked** (`יצוא מפריוריטי של מוצרים פעילים.xlsx`, the user's desktop): the *items* table — 8,506 active items, one row each, 101 columns; the supplier fields are only "ספק מועדף" (number) + "שם ספק" (4,264 items, the same 94 suppliers). SuppliersDB's price = its "מחיר מחירון בסיס" (3,717 of the 3,768 shared items); "מחיר קניה" differs on ~1,200 items. Its "ברקוד" equals the מק"ט on 8,021 items and is noise where repeated (`014` = a waffle and a ladle) — not usable for automatic links. In the item card, "פריט במחירוני ספק" is empty and "מחירי קניה אפשריים למוצר" shows one supplier, from the item's "מחיר קניה" (item 100005). **So Priority holds one supplier per item today** — the customer intends to maintain supplier price lists but doesn't yet. Open question to the user: which price is the agreed one (recommended "מחיר קניה" — what Priority puts in a PO).
+- **Demo supplier "האחים לוי"** (user's decision, for demos of the ordering features only): `SuppliersDB/האחים לוי.xlsx`, made from `אחים כהן ד.א. יבוא ושווק מזון.xlsx` (the most up-to-date list) — the same 153 items and barcodes, the price +5% on 71 items and −5% on 82 (fixed by crc32 of the barcode), column C "האחים לוי (ספק הדגמה)", **no Priority supplier number** (column D empty), so `priority_create.php` stops with NO_SUPPLIER_NUMBER — a demo order can never reach Priority. SuppliersDB is git-ignored, so the file is local.

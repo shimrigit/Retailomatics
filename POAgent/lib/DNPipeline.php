@@ -19,7 +19,7 @@ class DNPipeline
      * re-validated equivalent after human review).
      * Returns ['dn'=>$dnRecord, 'vs'=>$vs, 'old_status'=>string, 'new_status'=>string].
      */
-    public static function finalizeDelivery(array $po, array $dnRecord): array
+    public static function finalizeDelivery(array $po, array $dnRecord, string $by = ''): array
     {
         DNStore::finalize($dnRecord['dn_core_name'], $dnRecord);
 
@@ -42,7 +42,17 @@ class DNPipeline
             POStore::setStatus($poCoreName, $newStatus);
         }
 
+        // Stage 5: gaps against the order → a mail to "פערים בתעודות". Never blocks the delivery itself.
+        $gapsNotice = null;
+        try {
+            require_once __DIR__ . '/DNGaps.php';
+            $gapsNotice = poagent_dn_gaps_notify($po, $dnRecord, $vs, $by);
+        } catch (Throwable $e) {
+            $gapsNotice = ['result' => 'failed', 'error' => $e->getMessage(), 'to' => []];
+        }
+
         return [
+            'gaps_notice' => $gapsNotice,   // null = no gaps; else the notification record (result: sent / kept / failed / no_recipients)
             'po'         => $po, // original record — unique_id/supplier_id/core_name don't
                                   // change; status display uses old_status/new_status below
             'dn'         => $dnRecord,

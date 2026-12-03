@@ -56,6 +56,19 @@ poagent_render_head('POAgent – תוצאת עיבוד תעודת המשלוח',
             <?php endif; ?>
         </p>
 
+        <?php $gn = $flash['gaps_notice'] ?? null; if ($gn): $ok = ($gn['result'] ?? '') === 'sent'; ?>
+            <p style="padding:10px 14px;border-radius:6px;background:<?= $ok ? '#eef7ee' : '#fff4e5' ?>">
+                <?php if ($ok): ?>
+                    ✉ נמצאו פערים מול ההזמנה — נשלח מייל לרשימת "פערים בתעודות" (<?= htmlspecialchars(implode(', ', array_filter(array_column($gn['to'] ?? [], 'email')))) ?>).
+                <?php elseif (($gn['result'] ?? '') === 'kept'): ?>
+                    ⚠ נמצאו פערים מול ההזמנה — ההודעה נשמרה בדף ההתראות (שליחת מייל לא מופעלת).
+                <?php else: ?>
+                    ⚠ נמצאו פערים מול ההזמנה, אבל ההודעה לא נשלחה: <?= htmlspecialchars((string) ($gn['error'] ?? '')) ?>
+                    — <a href="notifications.php">דף ההתראות</a> / <a href="users.php">שיוך משתמשים לרשימה</a>
+                <?php endif; ?>
+            </p>
+        <?php endif; ?>
+
         <h3 style="margin-top:32px;color:#555">📄 מה נקרא מהתמונה (OCR)</h3>
         <?php poagent_render_dn_detail($dn); ?>
 

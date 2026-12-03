@@ -89,7 +89,7 @@ $dnRecord = [
     'items'             => $items,
 ];
 
-$result = DNPipeline::finalizeDelivery($po, $dnRecord);
+$result = DNPipeline::finalizeDelivery($po, $dnRecord, $generatorId);
 
 unset($_SESSION['poagent_dn_draft']);
 $_SESSION['poagent_last_dn'] = $result;

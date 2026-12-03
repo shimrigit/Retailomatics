@@ -12,7 +12,7 @@
 // newly-added user gets the MORE restricted role, never silently inherits
 // BOU powers by omission).
 
-define('POAGENT_USER_ROLES_FILE', __DIR__ . '/../user_roles.json');
+if (!defined('POAGENT_USER_ROLES_FILE')) define('POAGENT_USER_ROLES_FILE', __DIR__ . '/../user_roles.json');   // tests use their own
 
 /** @return 'fu'|'bou' */
 function poagent_user_role(string $generatorId): string

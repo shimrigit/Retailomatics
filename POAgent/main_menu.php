@@ -17,6 +17,12 @@ $displayName = $_SESSION['poagent_display_name'] ?? $generatorId;
 poagent_render_head('POAgent – תפריט ראשי');
 ?>
 <h2>שלום, <?= htmlspecialchars($displayName) ?></h2>
+<?php require_once __DIR__ . '/lib/Approvals.php';
+if (poagent_is_purchasing_manager($generatorId)): $waiting = count(poagent_pending_approvals()); ?>
+<a class="btn" href="approvals.php" style="<?= $waiting ? 'background:#8e44ad' : 'background:#7f8c8d' ?>">
+    ✅ אישור הזמנות<?= $waiting ? " — {$waiting} ממתינות" : ' (אין ממתינות)' ?></a>
+<div class="row-gap"></div>
+<?php endif; ?>
 
 <a class="btn" href="po_supplier.php">➕ צור הזמנת רכש (PO)</a>
 <div class="row-gap"></div>
@@ -30,6 +36,8 @@ poagent_render_head('POAgent – תפריט ראשי');
 <a class="btn secondary" href="users.php">👥 משתמשים והרשאות</a>
 <div class="row-gap"></div>
 <a class="btn secondary" href="notifications.php">🔔 נוטיפיקציות</a>
+<div class="row-gap"></div>
+<a class="btn secondary" href="links.php">🔗 קישור מחירונים</a>
 <div class="row-gap"></div>
 <a class="btn secondary" href="index.php?logout=1">🚪 יציאה / החלף משתמש</a>
 <?php endif; ?>

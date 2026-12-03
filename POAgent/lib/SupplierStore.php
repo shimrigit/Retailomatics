@@ -43,7 +43,10 @@ class SupplierStore
     /** Supplier name → catalog file path, cached per request. */
     private static ?array $index = null;
 
-    /** List supplier names available in SuppliersDB/, derived from filenames. */
+    /**
+     * The suppliers: those of Priority's items export (SuppliersDB/Priority/items.xlsx — its "שם ספק",
+     * normalized as the catalog files are named) and those with only a catalog file (the demo supplier).
+     */
     public static function listSuppliers(): array
     {
         $names = array_keys(self::index());
@@ -59,6 +62,20 @@ class SupplierStore
     {
         if (!self::exists($supplierId)) {
             throw new RuntimeException("Unknown supplier: $supplierId");
+        }
+
+        // Priority's items export is the source when the supplier is in it (Dec 2 2026): each item under the
+        // supplier it belongs to in Priority TODAY, priced at "מחיר קניה" (what Priority puts in a PO). The old
+        // per-supplier files had items that moved to another supplier since (100005 was still under נע-לי).
+        $exp = self::priorityExport();
+        $key = self::normSupplier($supplierId);   // the export's name for it (a catalog file may be "X- Y")
+        if (isset($exp['bySupplier'][$key])) {
+            $items = [];
+            foreach ($exp['bySupplier'][$key] as $sku) {
+                $it = $exp['items'][$sku];
+                $items[] = ['barcode' => (string) $sku, 'name' => $it['name'], 'price_agorot' => $it['agorot']];
+            }
+            return $items;
         }
 
         $sheet = IOFactory::load(self::pathFor($supplierId))->getActiveSheet();
@@ -89,6 +106,68 @@ class SupplierStore
         return $items;
     }
 
+    /** "פנזה שש שיווק בע״מ" → "פנזה שש שיווק": the catalog file naming (no בע״מ / בע"מ / בעמ, single spaces). */
+    public static function normSupplier(string $name): string
+    {
+        // a quote is " or ״ (gershayim) either way; "בע"מ-" may stick to a hyphen; " - " spacing as in the files
+        $name = str_replace('"', '״', $name);
+        $name = preg_replace('/(^|\s)בע[״\']?מ(?=\s|-|$)/u', ' ', $name);
+        $name = preg_replace('/\s+-\s*|\s*-\s+/u', ' - ', (string) $name);   // a separating hyphen only — "נע-לי" stays
+        return trim(preg_replace('/\s+/u', ' ', (string) $name));
+    }
+
+    /**
+     * Priority's items export (SuppliersDB/Priority/items.xlsx — the "יצוא מוצרים פעילים", one row per item):
+     * [מק"ט => ['agorot' => מחיר קניה in agorot, 'supplier' => normalized "שם ספק"]], items with a preferred
+     * supplier only. Cached in the temp folder per file time. Empty when there is no export.
+     */
+    public static function priorityPrices(): array
+    {
+        return array_map(fn($it) => ['agorot' => $it['agorot'], 'supplier' => $it['supplier']], self::priorityExport()['items']);
+    }
+
+    /** The items export's path ('' when there is none). */
+    public static function priorityExportPath(): string
+    {
+        $file = POAGENT_SUPPLIERS_DIR . '/Priority/items.xlsx';
+        return is_file($file) ? $file : '';
+    }
+
+    /**
+     * Priority's items export read once per file time (cached in the temp folder):
+     *   items:      [מק"ט => ['name' => תאור, 'agorot' => מחיר קניה, 'supplier' => normalized שם ספק, 'supNo' => ספק מועדף]]
+     *   bySupplier: [supplier => [מק"ט, ...]]   supNo: [supplier => Priority supplier number]
+     * Items with a preferred supplier only. Empty when there is no export.
+     */
+    public static function priorityExport(): array
+    {
+        static $data = null;
+        if ($data !== null) return $data;
+        $empty = ['items' => [], 'bySupplier' => [], 'supNo' => []];
+        $file = self::priorityExportPath();
+        if ($file === '') return $data = $empty;
+        $cache = sys_get_temp_dir() . '/poagent_prioexp_' . md5($file . filemtime($file)) . '.json';
+        if (is_file($cache)) return $data = (json_decode((string) file_get_contents($cache), true) ?: $empty);
+        $rows = IOFactory::load($file)->getActiveSheet()->toArray(null, false, false, false);
+        $head = array_map(fn($h) => trim((string) $h), array_shift($rows) ?: []);
+        $c = ['sku' => 'מק"ט', 'name' => 'תאור', 'sup' => 'שם ספק', 'no' => 'ספק מועדף', 'buy' => 'מחיר קניה'];
+        foreach ($c as $k => $h) { $c[$k] = array_search($h, $head, true); if ($c[$k] === false) return $data = $empty; }
+        $data = $empty;
+        foreach ($rows as $r) {
+            $sku = trim((string) ($r[$c['sku']] ?? ''));
+            $sup = trim((string) ($r[$c['sup']] ?? ''));
+            if ($sku === '' || $sup === '') continue;
+            $sup = self::normSupplier($sup);
+            $no = $r[$c['no']] ?? '';
+            $no = is_float($no) ? sprintf('%.0f', $no) : trim((string) $no);
+            $data['items'][$sku] = ['name' => trim((string) ($r[$c['name']] ?? '')), 'agorot' => (int) round((float) $r[$c['buy']] * 100), 'supplier' => $sup, 'supNo' => $no];
+            $data['bySupplier'][$sup][] = $sku;
+            if ($no !== '') $data['supNo'][$sup] = $no;
+        }
+        file_put_contents($cache, json_encode($data, JSON_UNESCAPED_UNICODE));
+        return $data;
+    }
+
     /**
      * The supplier's Priority supplier number, read from the catalog's
      * "מספר ספק מועדף" column (same value on every row of the Priority
@@ -100,6 +179,9 @@ class SupplierStore
         if (!self::exists($supplierId)) {
             return null;
         }
+        $exp = self::priorityExport();
+        $key = self::normSupplier($supplierId);
+        if (isset($exp['bySupplier'][$key])) return $exp['supNo'][$key] ?? null;
         $sheet = IOFactory::load(self::pathFor($supplierId))->getActiveSheet();
         $lastIdx = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestDataColumn(1));
         for ($i = 1; $i <= $lastIdx; $i++) {
@@ -160,6 +242,12 @@ class SupplierStore
             }
             $index[$name] = $path;
         }
+        // Priority's export: its suppliers (their files, if any, are no longer read)
+        $exp = self::priorityExport();
+        // a supplier keeps the name of its catalog file when there is one (the name existing POs carry)
+        $byNorm = [];
+        foreach (array_keys($index) as $name) $byNorm[self::normSupplier($name)] = $name;
+        foreach (array_keys($exp['bySupplier']) as $sup) $index[$byNorm[$sup] ?? $sup] = self::priorityExportPath();
         return self::$index = $index;
     }
 

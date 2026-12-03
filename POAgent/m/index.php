@@ -23,6 +23,15 @@ require_once __DIR__ . '/../lib/ui_common.php';
 require_once __DIR__ . '/../lib/UserAccess.php';
 
 $token   = (string) ($_POST['t'] ?? $_GET['t'] ?? '');
+// Where to land after the login (not part of the signed token, so only known pages): "approvals" or
+// "approvals:<core_name>" — the purchasing manager's "אישורים" from the bot. Anything else → the main menu.
+$go = (string) ($_POST['go'] ?? $_GET['go'] ?? '');
+$landing = '../main_menu.php';
+if (preg_match('/^approvals(?::([A-Za-z0-9_-]+))?$/', $go, $gm)) {
+    $landing = '../approvals.php' . (!empty($gm[1]) ? '?core_name=' . urlencode($gm[1]) : '');
+} else {
+    $go = '';
+}
 $payload = $token !== '' ? poagent_wa_verify_token($token) : null;
 // For the login log only: whose link it claims to be, even when it fails verification.
 $claimed = $payload['phone'] ?? (string) (json_decode(poagent_wa_b64url_decode(explode('.', $token)[0]), true)['p'] ?? '');
@@ -72,7 +81,7 @@ session_start();
 // The link reopened on a phone that's already logged in as that number: just go in.
 if (($_SESSION['poagent_generator_id'] ?? '') === $payload['phone'] && !empty($_SESSION['poagent_mobile'])) {
     poagent_login_log('m_link', $claimed, 'reopen');
-    header('Location: ../main_menu.php');
+    header('Location: ' . $landing);
     exit;
 }
 
@@ -82,6 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     ?>
     <form id="go" method="post" action="index.php">
         <input type="hidden" name="t" value="<?= htmlspecialchars($token) ?>">
+        <input type="hidden" name="go" value="<?= htmlspecialchars($go) ?>">
         <h2>נכנס למערכת…</h2>
         <button type="submit">כניסה למערכת</button>
     </form>
@@ -110,5 +120,5 @@ $_SESSION['poagent_link_exp']     = $payload['exp'];
 $_SESSION['poagent_login_at']     = time();   // users.php's "נתק" closes sessions logged in before it
 poagent_login_log('m_link', $claimed, 'ok');
 
-header('Location: ../main_menu.php');
+header('Location: ' . $landing);
 exit;

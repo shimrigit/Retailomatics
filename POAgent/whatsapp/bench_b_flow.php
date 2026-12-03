@@ -130,6 +130,7 @@ function poagent_bench_b_complete(string $from, string $pnid, string $name, arra
         . "\n\n" . count($po['items']) . ' שורות · ' . poagent_bench_ils(POStore::totalAgorot($po))
         . "\nאספקה: " . date('d/m/y', strtotime($po['delivery_date']))
         . ($r['skipped'] ? "\n⚠️ " . count($r['skipped']) . ' מוצרים כבר לא במחירון ולא נכנסו' : '')
+        . poagent_bench_pending_note($po)
         . "\n\nלהזמנה נוספת — שלחו הודעה.");
     poagent_bench_save($from, 'b_done', $data, $pnid, true);
 }

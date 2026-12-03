@@ -23,6 +23,7 @@
 
 require_once __DIR__ . '/../lib/CatalogIndex.php';
 require_once __DIR__ . '/../lib/POStore.php';
+require_once __DIR__ . '/../lib/Approvals.php';
 
 // A benchmark conversation idles longer than the bot's default before the
 // reminder / close (session_sweeper.php → bot.php poagent_whatsapp_sweep_idle_sessions).
@@ -95,6 +96,13 @@ function poagent_bench_save(string $from, string $state, array $data, string $pn
 }
 
 /** "12.90 ₪" */
+/** A line for the "created" message when the order waits for a purchasing manager (lib/Approvals.php). */
+function poagent_bench_pending_note(array $po): string
+{
+    return ($po['status'] ?? '') === 'pending' ? "
+⏳ ממתינה לאישור מנהל רכש — תטופל אחרי האישור." : '';
+}
+
 function poagent_bench_ils(int $agorot): string
 {
     return number_format($agorot / 100, 2) . ' ₪';
@@ -133,7 +141,7 @@ function poagent_wa_commit_cart(string $from, string $userName, string $supplier
         $items[] = ['barcode' => $it['barcode'], 'name' => $it['name'], 'qty' => $qty, 'unit_price_agorot' => $it['price_agorot']];
     }
     if (!$items) throw new RuntimeException('Empty cart');
-    $po = POStore::createPO($from, $supplierId, $items, $userName, $deliveryDate ?: poagent_wa_next_business_day(), ['source' => "wa_{$mode}"]);
+    $po = poagent_create_po($from, $supplierId, $items, $userName, $deliveryDate ?: poagent_wa_next_business_day(), ['source' => "wa_{$mode}"]);
     return ['po' => $po, 'skipped' => $skipped];
 }
 

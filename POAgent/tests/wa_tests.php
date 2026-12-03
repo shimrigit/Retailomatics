@@ -731,4 +731,180 @@ VoiceOrder::$fake = null;
 poagent_access_set_wa_mode(WA_TEST_FROM, '');
 WaSessionStore::clear(WA_TEST_FROM);
 
+// ─────────────────────────────────────────────────────────────────────────────
+wa_test_section('"אישורים" — a purchasing manager in the chat (lib/Approvals.php)');
+require_once __DIR__ . '/../lib/Approvals.php';
+require_once __DIR__ . '/../lib/PriceLinks.php';
+$sent = wa_test_send('אישורים');
+wa_check(str_contains(wa_test_text($sent[0] ?? []), 'מיועדת למנהלי רכש'), 'not a purchasing manager → "the command is for purchasing managers"');
+wa_check(poagent_approval_needed(WA_TEST_FROM) === false, 'no purchasing manager defined → no approval (orders open as before)');
+poagent_profile_save(WA_TEST_PM, true, '', []);
+wa_check(poagent_is_purchasing_manager(WA_TEST_PM) && poagent_approval_needed(WA_TEST_FROM) && !poagent_approval_needed(WA_TEST_PM),
+    'a PM defined → other users need approval, the PM himself does not');
+$sent = wa_test_send('אישורים', WA_TEST_PM);
+wa_check(str_contains(wa_test_text($sent[0] ?? []), 'אין הזמנות שממתינות'), 'nothing pending → "no orders waiting"');
+$cohen = 'אחים כהן ד.א. יבוא ושווק מזון';
+$cheap = [];   // אחים כהן items the demo supplier האחים לוי sells for less (the same מק"ט)
+foreach (SupplierStore::getCatalog($cohen) as $c) {
+    foreach (poagent_links_alternatives($cohen, $c['barcode']) as $a) if ($a['agorot'] > 0 && $a['agorot'] < $c['price_agorot']) { $cheap[] = $c; break; }
+    if (count($cheap) === 2) break;
+}
+$items = array_map(fn($c) => ['barcode' => $c['barcode'], 'name' => $c['name'], 'qty' => 2, 'unit_price_agorot' => $c['price_agorot']], $cheap);
+$po = poagent_create_po(WA_TEST_FROM, $cohen, $items, 'בודק', date('Y-m-d', strtotime('+1 day')));
+$out = glob(POAGENT_NOTIFY_OUTBOX . '/*.json');
+wa_check($po['status'] === 'pending' && ($po['approval']['state'] ?? '') === 'pending', 'an order by a non-PM → pending');
+wa_check(count($out) === 1 && (json_decode(file_get_contents($out[0]), true)['to'][0]['user'] ?? '') === WA_TEST_PM, 'the purchasing managers are notified');
+wa_check(str_contains(poagent_bench_pending_note($po), 'ממתינה לאישור'), 'the "created" message says it waits for approval');
+$sent = wa_test_send('אישורים', WA_TEST_PM);
+$all = $sent;
+$t = wa_test_text($sent[0] ?? []);
+$ids = array_map(fn($b) => $b['reply']['id'], $sent[0]['interactive']['action']['buttons'] ?? []);
+wa_check(count($sent) === 1 && ($sent[0]['interactive']['type'] ?? '') === 'button' && str_contains($t, $po['unique_id']) && str_contains($t, 'חיסכון אפשרי')
+    && str_contains($t, $items[0]['name']) && str_contains($t, 'סה"כ'),
+    'the PM gets the pending order as a card: lines, total, the possible saving', $t);
+wa_check($ids === ['appr:ok:' . $po['core_name'], 'appr:no:' . $po['core_name'], 'appr:menu:' . $po['core_name']], 'with [אשר] [דחה] [שכפל / ערוך]', implode(' ', $ids));
+$sent = wa_test_send(wa_test_tap('appr:ed:' . $po['core_name'], '✏ ערוך', 'button_reply'), WA_TEST_PM);
+$all = array_merge($all, $sent);
+$ids = array_map(fn($b) => $b['reply']['id'], $sent[1]['interactive']['action']['buttons'] ?? []);
+wa_check(str_contains(wa_test_text($sent[0] ?? []), 'עריכת הזמנה') && in_array('appr:menu:' . $po['core_name'], $ids, true),
+    '[ערוך] → edit mode in the chat: how to write changes + the card with [אשר] [דחה] [שכפל / ערוך]', implode(' ', $ids));
+// changes written like an order list: a new quantity, a removal, a new item (by מק"ט)
+$extra = null;
+foreach (SupplierStore::getCatalog($cohen) as $c) if (!in_array($c['barcode'], array_column($items, 'barcode'), true) && $c['price_agorot'] > 0 && strlen($c['barcode']) >= 5) { $extra = $c; break; }
+$sent = wa_test_send($items[0]['name'] . " 6\nבלי " . $items[1]['name'] . "\n" . $extra['barcode'] . ' 2', WA_TEST_PM);
+$all = array_merge($all, $sent);
+$pe = POStore::loadByCoreName($po['core_name']);
+wa_check(count($pe['items']) === 2 && $pe['items'][0]['qty'] === 6 && $pe['items'][1]['barcode'] === $extra['barcode'] && $pe['items'][1]['qty'] === 2
+    && str_contains(wa_test_text($sent[0] ?? []), 'עודכן') && ($sent[1]['interactive']['type'] ?? '') === 'button',
+    'typed changes: "X 6" sets the quantity, "בלי Y" removes, "<מק"ט> 2" adds; the updated card comes back', wa_test_text($sent[0] ?? []));
+$sent = wa_test_send('מוצר שלא קיים בכלל 3', WA_TEST_PM);
+wa_check(str_contains(wa_test_text($sent[0] ?? []), 'אין במחירון') && count(POStore::loadByCoreName($po['core_name'])['items']) === 2, 'an unknown product → "not in the price list", nothing changed');
+$sent = wa_test_send(wa_test_tap('appr:web:' . $po['core_name'], '🌐 ספקים / שכפול', 'button_reply'), WA_TEST_PM);
+$all = array_merge($all, $sent);
+$url = (string) ($sent[0]['interactive']['action']['parameters']['url'] ?? '');
+wa_check(($sent[0]['interactive']['type'] ?? '') === 'cta_url' && str_contains($url, '/POAgent/m/?t=') && str_contains($url, '&go=' . rawurlencode('approvals:' . $po['core_name'])),
+    "[ספקים / שכפול] → a login link that lands on that order's approval page", $url);
+$alt = poagent_approval_alternatives($po);
+wa_check($alt['saving'] > 0 && isset($alt['carriers']['האחים לוי']), 'the alternatives: האחים לוי carries the lines, cheaper');
+$sent = wa_test_send(wa_test_tap('appr:ok:' . $po['core_name'], '✔ אשר', 'button_reply'), WA_TEST_PM);
+$all = array_merge($all, $sent);
+$po2 = POStore::loadByCoreName($po['core_name']);
+wa_check($po2['status'] === 'open' && $po2['approval']['state'] === 'approved' && str_contains(wa_test_text($sent[0] ?? []), 'אושרה'), '[אשר] in the chat → open, "אושרה"');
+wa_check(!poagent_whatsapp_edit_pending(WA_TEST_PM), 'approving ends the edit mode');
+$sent = wa_test_send(wa_test_tap('appr:ok:' . $po['core_name'], '✔ אשר', 'button_reply'), WA_TEST_PM);
+wa_check(str_contains(wa_test_text($sent[0] ?? []), 'כבר לא ממתינה'), 'a second tap on the same order → "no longer pending"');
+$threw = false; try { poagent_approval_decide($po['core_name'], 'reject', WA_TEST_PM, 'x', 'y'); } catch (RuntimeException $e) { $threw = true; }
+wa_check($threw, 'a second decision on the same order is refused');
+$sent = wa_test_send(wa_test_tap('appr:ok:' . $po['core_name'], '✔ אשר', 'button_reply'));
+wa_check(str_contains(wa_test_text($sent[0] ?? []), 'רק מנהל רכש'), 'a tap from a non-PM → refused');
+$po3 = poagent_create_po(WA_TEST_FROM, $cohen, $items, 'בודק');
+$threw = false; try { poagent_approval_decide($po3['core_name'], 'reject', WA_TEST_PM, 'x'); } catch (RuntimeException $e) { $threw = true; }
+wa_check($threw, 'reject without a reason is refused');
+$sent = wa_test_send(wa_test_tap('appr:no:' . $po3['core_name'], '✖ דחה', 'button_reply'), WA_TEST_PM);
+$all = array_merge($all, $sent);
+wa_check(str_contains(wa_test_text($sent[0] ?? []), 'סיבת הדחייה') && POStore::loadByCoreName($po3['core_name'])['status'] === 'pending', '[דחה] → asks for the reason, still pending');
+$sent = wa_test_send('ביטול', WA_TEST_PM);
+wa_check(str_contains(wa_test_text($sent[0] ?? []), 'הדחייה בוטלה') && POStore::loadByCoreName($po3['core_name'])['status'] === 'pending', '"ביטול" → the rejection is dropped');
+wa_test_send(wa_test_tap('appr:no:' . $po3['core_name'], '✖ דחה', 'button_reply'), WA_TEST_PM);
+$sent = wa_test_send('כפילות', WA_TEST_PM);
+$all = array_merge($all, $sent);
+$po3 = POStore::loadByCoreName($po3['core_name']);
+wa_check($po3['status'] === 'cancelled' && $po3['approval']['note'] === 'כפילות' && str_contains(wa_test_text($sent[0] ?? []), 'נדחתה'), 'the next text is the reason → cancelled with it');
+wa_check(poagent_create_po(WA_TEST_PM, $cohen, $items)['status'] === 'open', "the PM's own order → open at once");
+
+// "ערוך הזמנה" — quantities, remove, add from the supplier's price list; prices never typed
+$pe = poagent_create_po(WA_TEST_FROM, $cohen, $items, 'בודק');
+$catalog = SupplierStore::getCatalog($cohen);
+$extra = null; foreach ($catalog as $c) if (!in_array($c['barcode'], array_column($items, 'barcode'), true) && $c['price_agorot'] > 0) { $extra = $c; break; }
+$pe2 = poagent_approval_edit($pe['core_name'], [0 => '5', 1 => '0'], [['barcode' => $extra['barcode'], 'qty' => '3']], WA_TEST_PM, 'מנהל רכש בודק');
+wa_check($pe2['status'] === 'pending' && count($pe2['items']) === 2 && $pe2['items'][0]['qty'] === 5 && $pe2['items'][1]['barcode'] === $extra['barcode']
+    && $pe2['items'][1]['unit_price_agorot'] === (int) $extra['price_agorot'] && $pe2['items'][0]['unit_price_agorot'] === $items[0]['unit_price_agorot'],
+    'edit: quantity changed, a line removed, a line added at the price-list price; still pending');
+wa_check(count($pe2['edits'] ?? []) === 1 && count($pe2['edits'][0]['changes']) === 3, 'the edit is recorded (3 changes)');
+$threw = false; try { poagent_approval_edit($pe['core_name'], [0 => '0', 1 => '0'], [], WA_TEST_PM, 'x'); } catch (RuntimeException $e) { $threw = true; }
+wa_check($threw && count(POStore::loadByCoreName($pe['core_name'])['items']) === 2, 'removing every line is refused (reject instead)');
+$threw = false; try { poagent_approval_edit($pe['core_name'], [], [['barcode' => '999999999', 'qty' => '1']], WA_TEST_PM, 'x'); } catch (RuntimeException $e) { $threw = true; }
+wa_check($threw, 'an item that is not in the supplier\'s price list is refused');
+$threw = false; try { poagent_approval_edit($pe['core_name'], [0 => '5'], [], WA_TEST_FROM, 'x'); } catch (RuntimeException $e) { $threw = true; }
+wa_check($threw, 'only a PM can edit');
+$sent = wa_test_send('אישורים', WA_TEST_PM);
+wa_check(str_contains(wa_test_text(end($sent) ?: []), 'נערכה ע"י'), 'the chat card says the order was edited');
+poagent_approval_decide($pe['core_name'], 'reject', WA_TEST_PM, 'x', 'בדיקה');
+
+// "שכפל לספק אחר" — to a cheaper or a dearer supplier; the copies are drafts waiting for approval
+$countBefore = count(POStore::listPOs());
+$po4 = poagent_create_po(WA_TEST_FROM, $cohen, $items, 'בודק', date('Y-m-d', strtotime('+2 day')));
+$threw = false; try { poagent_approval_duplicate($po4['core_name'], [0 => 'ספק שלא קיים'], WA_TEST_PM, 'מנהל רכש בודק'); } catch (RuntimeException $e) { $threw = true; }
+wa_check($threw && count(POStore::listPOs()) === $countBefore + 1, 'duplicate to a supplier that does not carry the line → refused, nothing created');
+$threw = false; try { poagent_approval_duplicate($po4['core_name'], [0 => 'האחים לוי'], WA_TEST_FROM, 'בודק'); } catch (RuntimeException $e) { $threw = true; }
+wa_check($threw, 'only a PM can duplicate');
+$new = poagent_approval_duplicate($po4['core_name'], [0 => 'האחים לוי', 1 => 'האחים לוי'], WA_TEST_PM, 'מנהל רכש בודק');
+$orig = POStore::loadByCoreName($po4['core_name']);
+wa_check(count($new) === 1 && $new[0]['status'] === 'pending' && $new[0]['supplier_id'] === 'האחים לוי' && $new[0]['generator_id'] === WA_TEST_FROM
+    && $new[0]['approval']['state'] === 'pending' && $new[0]['delivery_date'] === $po4['delivery_date'] && count($new[0]['items']) === 2
+    && POStore::totalAgorot($new[0]) < POStore::totalAgorot($po4),
+    "duplicate → one draft (pending) order at the other supplier, the creator's, its (cheaper) prices, same quantities and date");
+wa_check($orig['status'] === 'pending' && ($orig['duplicates'][0]['unique_id'] ?? '') === $new[0]['unique_id'], 'the original stays pending and records its duplicate');
+$pd = poagent_approval_edit($new[0]['core_name'], [0 => '7'], [], WA_TEST_PM, 'מנהל רכש בודק');
+$pd = poagent_approval_decide($new[0]['core_name'], 'approve', WA_TEST_PM, 'מנהל רכש בודק');
+wa_check($pd['status'] === 'open' && $pd['items'][0]['qty'] === 7, 'the copy is edited, then approved → open');
+$dear = null;   // a line of the order whose other supplier is dearer, if the price lists have one
+foreach (SupplierStore::getCatalog('האחים לוי') as $c) {
+    foreach (poagent_links_alternatives('האחים לוי', $c['barcode']) as $a) if ($a['agorot'] > $c['price_agorot'] && $c['price_agorot'] > 0) { $dear = [$c, $a]; break 2; }
+}
+if ($dear) {
+    $po5 = poagent_create_po(WA_TEST_FROM, 'האחים לוי', [['barcode' => $dear[0]['barcode'], 'name' => $dear[0]['name'], 'qty' => 1, 'unit_price_agorot' => $dear[0]['price_agorot']]], 'בודק');
+    $new = poagent_approval_duplicate($po5['core_name'], [0 => $dear[1]['supplier']], WA_TEST_PM, 'מנהל רכש בודק', true, 'זמינות');
+    $orig = POStore::loadByCoreName($po5['core_name']);
+    wa_check(POStore::totalAgorot($new[0]) > POStore::totalAgorot($po5) && $orig['status'] === 'cancelled' && str_contains($orig['approval']['note'], 'זמינות'),
+        'duplicate to a DEARER supplier is allowed; "reject the original" → cancelled with the reason');
+}
+// "שכפל" in the chat: the supplier menu → keep / move → the copy opens for editing
+$pk = poagent_create_po(WA_TEST_FROM, $cohen, $items, 'בודק');
+$sent = wa_test_send(wa_test_tap('appr:menu:' . $pk['core_name'], '🔁 שכפל / ערוך', 'button_reply'), WA_TEST_PM);
+$all = array_merge($all, $sent);
+$rowIds = array_column($sent[0]['interactive']['action']['sections'][0]['rows'] ?? [], 'id');
+wa_check(($sent[0]['interactive']['type'] ?? '') === 'list' && in_array('appr:dup:' . $pk['core_name'] . '|האחים לוי', $rowIds, true)
+    && in_array('appr:ed:' . $pk['core_name'], $rowIds, true) && str_contains(wa_test_text($sent[0]), '2/2 שורות'),
+    '[שכפל / ערוך] → a list: edit, the suppliers that carry the products (n/N lines, price), the page', wa_test_text($sent[0] ?? []));
+$sent = wa_test_send(wa_test_tap('appr:dup:' . $pk['core_name'] . '|האחים לוי', '🔁 האחים לוי'), WA_TEST_PM);
+$all = array_merge($all, $sent);
+$ids = array_map(fn($b) => $b['reply']['id'], $sent[0]['interactive']['action']['buttons'] ?? []);
+$titles = array_map(fn($b) => $b['reply']['title'], $sent[0]['interactive']['action']['buttons'] ?? []);
+wa_check($ids === ['appr:dupk:' . $pk['core_name'] . '|האחים לוי', 'appr:dupm:' . $pk['core_name'] . '|האחים לוי']
+    && $titles === ['✔ שמור הזמנה מקורית', '✖ בטל הזמנה מקורית'] && max(array_map('mb_strlen', $titles)) <= 20,
+    'a supplier → [שמור הזמנה מקורית] [בטל הזמנה מקורית]', implode(' ', $titles));
+$sent = wa_test_send(wa_test_tap('appr:dupk:' . $pk['core_name'] . '|האחים לוי', '➕ שכפל, השאר מקור', 'button_reply'), WA_TEST_PM);
+$all = array_merge($all, $sent);
+$pkAfter = POStore::loadByCoreName($pk['core_name']);
+$copyCore = $pkAfter['duplicates'][0]['core_name'] ?? '';
+$copy = POStore::loadByCoreName($copyCore);
+wa_check($copy && $copy['status'] === 'pending' && $copy['supplier_id'] === 'האחים לוי' && $pkAfter['status'] === 'pending' && count($pkAfter['items']) === 2
+    && (poagent_whatsapp_edit_pending(WA_TEST_PM)['core_name'] ?? '') === $copyCore && str_contains(wa_test_text($sent[0] ?? []), 'נוצרה טיוטה'),
+    '[שכפל, השאר מקור] → a draft at the supplier, the original unchanged, the draft open for editing in the chat');
+$sent = wa_test_send($copy['items'][0]['name'] . ' 9', WA_TEST_PM);
+wa_check(POStore::loadByCoreName($copyCore)['items'][0]['qty'] === 9 && POStore::loadByCoreName($pk['core_name'])['items'][0]['qty'] === 2,
+    'a change typed next goes to the copy, not to the original');
+$pm = poagent_create_po(WA_TEST_FROM, $cohen, $items, 'בודק');
+wa_test_send(wa_test_tap('appr:dupm:' . $pm['core_name'] . '|האחים לוי', '🔁 העבר לספק', 'button_reply'), WA_TEST_PM);
+$pmAfter = POStore::loadByCoreName($pm['core_name']);
+wa_check($pmAfter['status'] === 'cancelled' && str_contains($pmAfter['approval']['note'], 'הועברה לספק אחר') && count($pmAfter['duplicates'] ?? []) === 1,
+    '[העבר לספק] with every line carried → the copy is made, the original cancelled ("הועברה")');
+// a supplier with part of the lines: the two אחים כהן lines (האחים לוי has them) + a line no other supplier has
+// (made up for the test — in the real price lists every shared item is אחים כהן ↔ the demo supplier)
+$lonely = ['barcode' => '99999990001', 'name' => 'פריט בדיקה בלעדי', 'qty' => 1, 'unit_price_agorot' => 1000];
+$pp = poagent_create_po(WA_TEST_FROM, $cohen, array_merge($items, [$lonely]), 'בודק');
+$sent = wa_test_send(wa_test_tap('appr:dup:' . $pp['core_name'] . '|האחים לוי', '🔁 האחים לוי'), WA_TEST_PM);
+wa_check(str_contains(wa_test_text($sent[0] ?? []), '2 מתוך 3') && str_contains(wa_test_text($sent[0] ?? []), 'יוסרו מהמקורית'),
+    'a supplier with part of the lines: "2 of 3", the moved lines will be taken off', wa_test_text($sent[0] ?? []));
+wa_test_send(wa_test_tap('appr:dupm:' . $pp['core_name'] . '|האחים לוי', '🔁 העבר לספק', 'button_reply'), WA_TEST_PM);
+$ppAfter = POStore::loadByCoreName($pp['core_name']);
+$ppCopy = POStore::loadByCoreName($ppAfter['duplicates'][0]['core_name'] ?? '');
+wa_check($ppAfter['status'] === 'pending' && count($ppAfter['items']) === 1 && $ppAfter['items'][0]['barcode'] === $lonely['barcode'] && count($ppCopy['items'] ?? []) === 2,
+    '[העבר לספק] with part of the lines → they go to the copy and off the original, which stays pending with the rest');
+poagent_whatsapp_edit_clear(WA_TEST_PM);
+$sent = $all;
+wa_check_limits($sent, 'אישורים');
+poagent_profile_save(WA_TEST_PM, false, '', []);
+
 wa_test_done();

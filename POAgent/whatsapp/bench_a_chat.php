@@ -539,6 +539,7 @@ function poagent_bench_a_commit(array $ctx, array $data): void
         . "ספק: {$po['supplier_id']}\n" . count($po['items']) . ' שורות · ' . poagent_bench_ils(POStore::totalAgorot($po))
         . "\nאספקה: " . poagent_bench_a_day($po['delivery_date'])
         . ($r['skipped'] ? "\n⚠️ " . count($r['skipped']) . ' מוצרים כבר לא במחירון ולא נכנסו' : '')
+        . poagent_bench_pending_note($po)
         . "\n\nלהזמנה נוספת — שלחו הודעה.");
     poagent_bench_save($ctx['from'], 'a_done', $data, $ctx['pnid'], true);
 }

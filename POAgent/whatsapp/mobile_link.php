@@ -131,9 +131,11 @@ function poagent_wa_app_web_base(): string
 }
 
 /** Full login URL to text to the user. */
-function poagent_wa_mobile_link(string $phone, string $name): string
+function poagent_wa_mobile_link(string $phone, string $name, string $go = ''): string
 {
+    // $go: where to land after the login (m/index.php knows "approvals" / "approvals:<core_name>")
     return poagent_wa_link_base_url()
         . poagent_wa_app_web_base()
-        . '/POAgent/m/?t=' . rawurlencode(poagent_wa_issue_token($phone, $name));
+        . '/POAgent/m/?t=' . rawurlencode(poagent_wa_issue_token($phone, $name))
+        . ($go !== '' ? '&go=' . rawurlencode($go) : '');
 }

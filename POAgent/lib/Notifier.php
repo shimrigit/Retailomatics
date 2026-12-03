@@ -13,8 +13,8 @@
 require_once __DIR__ . '/UserProfiles.php';
 require_once __DIR__ . '/filename_utils.php';
 
-define('POAGENT_NOTIFY_OUTBOX', __DIR__ . '/../NotifyOutbox');
-define('POAGENT_NOTIFY_CONFIG', __DIR__ . '/../notify_config.json');
+if (!defined('POAGENT_NOTIFY_OUTBOX')) define('POAGENT_NOTIFY_OUTBOX', __DIR__ . '/../NotifyOutbox');   // tests use their own
+if (!defined('POAGENT_NOTIFY_CONFIG')) define('POAGENT_NOTIFY_CONFIG', __DIR__ . '/../notify_config.json');   // tests: none (no real mail)
 
 function poagent_notify_config(): array
 {

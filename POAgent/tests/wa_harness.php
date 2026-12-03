@@ -18,12 +18,17 @@ if (PHP_SAPI !== 'cli') {
 
 define('WA_TEST_DIR', sys_get_temp_dir() . '/poagent_wa_test_' . getmypid());
 const WA_TEST_FROM     = '972500000901';   // a test sender, allowed in the test apps.json
+const WA_TEST_PM       = '972500000903';   // a purchasing manager (BOU) of the tests — the "אישורים" command
 const WA_TEST_STRANGER = '972500000902';   // not allowed — the router must drop it
 
 define('POAGENT_PODIR', WA_TEST_DIR . '/POdir');
 define('POAGENT_COUNTER_DIR', WA_TEST_DIR . '/POcounter');
 define('POAGENT_DNDIR', WA_TEST_DIR . '/DNdir');
 define('POAGENT_ACCESS_FILE', WA_TEST_DIR . '/user_access.json');
+define('POAGENT_USER_PROFILES_FILE', WA_TEST_DIR . '/user_profiles.json');   // no purchasing manager → no approval step
+define('POAGENT_NOTIFY_OUTBOX', WA_TEST_DIR . '/NotifyOutbox');
+define('POAGENT_NOTIFY_CONFIG', WA_TEST_DIR . '/no_notify_config.json');   // never real mail from a test
+define('POAGENT_USER_ROLES_FILE', WA_TEST_DIR . '/user_roles.json');   // the real roles + the test PM as a BOU
 define('POAGENT_LOG_DIR', WA_TEST_DIR . '/logs');
 define('POAGENT_WA_LOG_DIR', WA_TEST_DIR . '/logs');
 define('WA_SESSION_DIR', WA_TEST_DIR . '/wa_sessions');
@@ -38,10 +43,15 @@ define('POAGENT_BENCH_B_FLOW_ID', 'TEST_FLOW_ID');
 // apps.json as it is, plus the test sender on POAgent's allowlist.
 $registry = json_decode((string) file_get_contents(__DIR__ . '/../../whatsapp_app/apps.json'), true);
 foreach ($registry['apps'] as &$app) {
-    if ($app['id'] === 'poagent') $app['allowed_senders'][] = ['number' => WA_TEST_FROM, 'name' => 'בודק'];
+    if ($app['id'] === 'poagent') {
+        $app['allowed_senders'][] = ['number' => WA_TEST_FROM, 'name' => 'בודק'];
+        $app['allowed_senders'][] = ['number' => WA_TEST_PM, 'name' => 'מנהל רכש בודק'];
+    }
 }
 unset($app);
 file_put_contents(WA_REGISTRY_FILE, json_encode($registry, JSON_UNESCAPED_UNICODE));
+$roles = json_decode((string) @file_get_contents(__DIR__ . '/../user_roles.json'), true) ?: [];
+file_put_contents(POAGENT_USER_ROLES_FILE, json_encode([WA_TEST_PM => 'bou'] + $roles));
 // The PO counter starts where the real one is, so test POs look real (they stay in the temp folder).
 @mkdir(POAGENT_COUNTER_DIR, 0777, true);
 file_put_contents(POAGENT_COUNTER_DIR . '/.po_counter', '90000');

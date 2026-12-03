@@ -80,7 +80,7 @@ class POStore
      * blank (desktop, or no session name to pull from) falls back to
      * generator_id itself, which is already display-friendly there.
      */
-    public static function createPO(string $generatorId, string $supplierId, array $items, ?string $generatorName = null, ?string $deliveryDate = null, array $extra = []): array
+    public static function createPO(string $generatorId, string $supplierId, array $items, ?string $generatorName = null, ?string $deliveryDate = null, array $extra = [], string $status = 'open'): array
     {
         $poId = self::nextPoId();
         $timestamp = date('dmy-His');
@@ -102,7 +102,7 @@ class POStore
             'generator_name' => $generatorName, // display only — see the doc comment above
             'supplier_id'    => $supplierId,
             'date_generated' => date('c'),
-            'status'         => 'open',
+            'status'         => $status,   // 'open', or 'pending' = waiting for a purchasing manager (lib/Approvals.php)
             // Requested delivery date, Y-m-d — Priority requires one per order
             // line (תאריך אספקה). Null for POs created without one (WhatsApp
             // flow, older POs): priority_create.php asks for it then.
@@ -110,7 +110,8 @@ class POStore
             'items'          => $items,
         ] + $extra;   // e.g. 'source' => 'wa_a' (WhatsApp benchmark method); never overrides the fields above
 
-        $path = POAGENT_PODIR . "/{$coreName}_open.json";
+        if (!in_array($status, ['open', 'pending'], true)) throw new InvalidArgumentException("A new PO is open or pending, not $status");
+        $path = POAGENT_PODIR . "/{$coreName}_{$status}.json";
         poagent_write_json_atomic($path, $record);
 
         return $record;
@@ -219,6 +220,30 @@ class POStore
     public static function setPriorityInfo(string $coreName, ?array $info): void
     {
         self::updateField($coreName, 'priority', $info);
+    }
+
+    /** The purchasing-manager approval record of a PO (lib/Approvals.php). */
+    public static function setApproval(string $coreName, array $approval): void
+    {
+        self::updateField($coreName, 'approval', $approval);
+    }
+
+    /** The orders a purchasing manager duplicated this one into (lib/Approvals.php): [{unique_id, core_name, supplier_id}]. */
+    public static function setDuplicates(string $coreName, array $duplicates): void
+    {
+        self::updateField($coreName, 'duplicates', $duplicates);
+    }
+
+    /** Replaces the lines of a PO (a purchasing manager's edit while it waits for approval — lib/Approvals.php). */
+    public static function setItems(string $coreName, array $items): void
+    {
+        self::updateField($coreName, 'items', array_values($items));
+    }
+
+    /** The edit history of a PO: [{at, by, by_name, changes: [Hebrew lines]}]. */
+    public static function setEdits(string $coreName, array $edits): void
+    {
+        self::updateField($coreName, 'edits', $edits);
     }
 
     /** Sets the requested delivery date (Y-m-d) of a PO that has none yet. */

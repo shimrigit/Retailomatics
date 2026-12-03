@@ -7,6 +7,7 @@ session_start();
 require_once __DIR__ . '/lib/ui_common.php';
 require_once __DIR__ . '/lib/SupplierStore.php';
 require_once __DIR__ . '/lib/POStore.php';
+require_once __DIR__ . '/lib/Approvals.php';
 $generatorId = poagent_require_generator();
 
 $supplierId = $_POST['supplier_id'] ?? '';
@@ -54,7 +55,7 @@ if ($deliveryDate === null) {
     exit;
 }
 
-$record = POStore::createPO($generatorId, $supplierId, $items, $_SESSION['poagent_display_name'] ?? null, $deliveryDate);
+$record = poagent_create_po($generatorId, $supplierId, $items, $_SESSION['poagent_display_name'] ?? null, $deliveryDate);
 
 $_SESSION['poagent_last_po'] = $record;
 header('Location: po_success.php');

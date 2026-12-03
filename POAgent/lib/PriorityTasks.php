@@ -6,7 +6,7 @@
 // priority_create.php's "צור הזמנת רכש בפריוריטי" button calls createPo(),
 // which runs C:\RetailAgents\Priority\create-po.js (Node + Playwright) on this
 // machine. The script attaches to a Chrome the user opened in connection mode
-// (port 9222, start-chrome-priority.bat) and logged into Priority by hand —
+// (port 9223, start-chrome-priority.bat) and logged into Priority by hand —
 // it never logs in. It opens a new purchase order, enters the supplier and
 // the lines (מק"ט = the price list's ברקוד column, quantity, the PO's
 // delivery date — Priority requires one), leaves it as

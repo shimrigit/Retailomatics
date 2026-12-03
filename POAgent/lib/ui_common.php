@@ -56,6 +56,7 @@ function poagent_render_head(string $title, int $cardWidth = 690): void
         .badge.prcv { background: #d1ecf1; color: #0c5460; }
         .badge.closed { background: #d4edda; color: #155724; }
         .badge.cancelled { background: #f8d7da; color: #721c24; }
+        .badge.pending { background: #e8daef; color: #5b2c6f; }
 
         /* Item picker (typeahead) — po_items.php */
         .search-wrap { position: relative; margin-bottom: 22px; }
@@ -448,6 +449,13 @@ function poagent_render_po_detail(array $record): void
             &nbsp; <span class="badge <?= htmlspecialchars($status) ?>"><?= htmlspecialchars($status) ?></span>
         <?php endif; ?>
     </p>
+    <?php require_once __DIR__ . '/Approvals.php';
+    if (($approvalLabel = poagent_approval_label($record)) !== ''): ?>
+        <p style="<?= $status === 'pending' ? 'background:#f4ecf7;color:#5b2c6f;padding:8px 12px;border-radius:8px;font-weight:bold' : 'color:#555' ?>">
+            <?= htmlspecialchars($approvalLabel) ?>
+            <?php if ($status === 'pending'): ?><br><span style="font-weight:normal;font-size:14px">עד האישור ההזמנה לא נפתחת בפריוריטי ולא ניתן לקלוט עבורה תעודת משלוח.</span><?php endif; ?>
+        </p>
+    <?php endif; ?>
     <p>
         <strong>ספק:</strong> <?= htmlspecialchars($record['supplier_id'] ?? '') ?>
         &nbsp; <strong>נוצר ע"י:</strong> <?= htmlspecialchars(poagent_generator_display($record)) ?>
@@ -522,7 +530,7 @@ function poagent_priority_state(array $po): ?string
         }
         return empty($priority['skipped_lines']) ? 'sent' : 'missing';
     }
-    if (($po['status'] ?? '') === 'cancelled'
+    if (in_array($po['status'] ?? '', ['cancelled', 'pending'], true)   // pending = waits for a purchasing manager
         || substr((string) ($po['date_generated'] ?? ''), 0, 10) < POAGENT_PRIORITY_CUTOFF) {
         return null;
     }
@@ -538,6 +546,10 @@ function poagent_priority_state(array $po): ?string
 function poagent_render_priority_link(array $po): void
 {
     if (!empty($_SESSION['poagent_mobile'])) {
+        return;
+    }
+    if (($po['status'] ?? '') === 'pending') {   // waiting for a purchasing manager (lib/Approvals.php)
+        echo '<div class="row-gap"></div><p class="muted">⏳ תיפתח בפריוריטי אחרי אישור מנהל רכש.</p>';
         return;
     }
     $priority = $po['priority'] ?? null;
@@ -571,7 +583,7 @@ function poagent_priority_error_help(): array
 {
     return [
         'CHROME_NOT_RUNNING' => ['כרום לא פתוח במצב חיבור לפריוריטי.',
-            'סגור את כל חלונות הכרום, והפעל את <b>C:\RetailAgents\Priority\start-chrome-priority.bat</b> (או את הפקודה בסעיף 2 למטה). התחבר לפריוריטי בחלון שנפתח ולחץ שוב.'],
+            'הפעל את קיצור הדרך "Priority Chrome" בשולחן העבודה, או את <b>C:\RetailAgents\Priority\start-chrome-priority.bat</b> (או את הפקודה בסעיף 2 למטה). התחבר לפריוריטי בחלון שנפתח ולחץ שוב.'],
         'PRIORITY_NOT_OPEN' => ['כרום פתוח, אבל אין בו לשונית של פריוריטי.',
             'בחלון הכרום שנפתח במצב חיבור, פתח את <b>https://p.priority-connect.online/webui/B4B4F/</b>, התחבר, ולחץ שוב.'],
         'PRIORITY_NOT_LOGGED_IN' => ['פריוריטי פתוח אבל לא מחובר.',
@@ -604,12 +616,12 @@ function poagent_render_priority_error(array $run, array $help, array $noDetails
 /** "Before clicking" — what must be ready for a Priority run. $extra: more <li> HTML items. */
 function poagent_render_priority_prerequisites(string $target, array $extra = []): void
 {
-    $chromeCmd = '"C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9222 --user-data-dir="C:\RetailAgents\ChromeProfile"';
+    $chromeCmd = '"C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9223 --user-data-dir="C:\RetailAgents\ChromeProfile"';
     ?>
     <h3>לפני הלחיצה — לוודא:</h3>
     <ol style="line-height:1.8">
         <li>אתה עובד <b>על המחשב של המשרד</b> (המחשב שעליו רץ POAgent) — הפעולה נעשית בכרום של המחשב הזה.</li>
-        <li><b>כרום פתוח במצב חיבור:</b> סגור את כל חלונות הכרום והפעל
+        <li><b>כרום פתוח במצב חיבור:</b> הפעל את קיצור הדרך "Priority Chrome" בשולחן העבודה, או את
             <b>C:\RetailAgents\Priority\start-chrome-priority.bat</b>, או ב-CMD:
             <pre dir="ltr" style="white-space:pre-wrap;background:#f4f4f4;padding:8px;font-size:13px"><?= htmlspecialchars($chromeCmd) ?></pre></li>
         <li><b>מחובר לפריוריטי</b> בחלון הזה, בלשונית <b>אחת</b> בלבד. אפשר להשאיר אותו על כל מסך — המערכת תגיע לבד ל<?= htmlspecialchars($target) ?>.</li>

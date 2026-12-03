@@ -20,6 +20,13 @@ if (!$po) {
     header('Location: po_list.php');
     exit;
 }
+if (($po['status'] ?? '') === 'pending') {   // not before a purchasing manager approves it (lib/Approvals.php)
+    poagent_render_head('POAgent – ממתינה לאישור');
+    echo '<h2>ההזמנה ממתינה לאישור מנהל רכש</h2><p>הזמנה ' . htmlspecialchars($po['unique_id'] ?? '') . ' תיפתח בפריוריטי רק אחרי שמנהל רכש יאשר אותה.</p>'
+        . '<a class="btn secondary" href="po_view.php?core_name=' . urlencode($coreName) . '">חזרה להזמנה</a>';
+    poagent_render_foot();
+    exit;
+}
 
 $run = null;
 $markedManually = false;

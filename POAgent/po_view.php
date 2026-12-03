@@ -56,7 +56,9 @@ poagent_render_head('POAgent – הזמנה ' . ($po['unique_id'] ?? ''), 2000);
     </div>
 
     <div class="poagent-sticky-fill" style="flex:3 1 900px; display:flex; flex-direction:column; gap:36px;">
-        <?php if (empty($dns) && $pending === null): ?>
+        <?php if (($po['status'] ?? '') === 'pending'): ?>
+            <p class="muted">⏳ ההזמנה ממתינה לאישור מנהל רכש — תעודות משלוח נקלטות רק אחרי האישור.</p>
+        <?php elseif (empty($dns) && $pending === null): ?>
             <p class="muted">טרם התקבלו תעודות משלוח עבור הזמנה זו.</p>
             <a class="btn" href="dn_select_po.php">📷 העלה תעודת משלוח</a>
         <?php else: ?>

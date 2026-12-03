@@ -41,6 +41,7 @@ require_once __DIR__ . '/../../whatsapp_app/lib/WaClient.php';
 require_once __DIR__ . '/../../whatsapp_app/lib/WaSessionStore.php';
 require_once __DIR__ . '/../lib/SupplierStore.php';
 require_once __DIR__ . '/../lib/POStore.php';
+require_once __DIR__ . '/../lib/Approvals.php';
 
 const POAGENT_WA_SEARCH_LIMIT  = 9;  // max catalog matches shown per search
 const POAGENT_WA_HISTORY_LIMIT = 10; // max POs listed in "היסטוריית הזמנות"
@@ -381,7 +382,7 @@ function poagent_wa_handle_confirm(array $event, string $from, string $phoneNumb
     try {
         // generator_id = the phone number ($from): the unique, stable identity.
         // data.user_name is a display nick only and is never stored as identity.
-        $record = POStore::createPO($from, $supplierId, $items);
+        $record = poagent_create_po($from, $supplierId, $items);
     } catch (\Throwable $e) {
         poagent_whatsapp_log(['ts' => date('c'), 'event' => 'po_create_failed',
             'from' => $from, 'error' => $e->getMessage()]);
@@ -524,12 +525,17 @@ function poagent_wa_format_po_created(array $record, string $displayName = ''): 
     }
     $lines[] = '';
     $lines[] = 'סה"כ: ' . poagent_wa_ils($total);
+    if (($record['status'] ?? '') === 'pending') {
+        $lines[] = '';
+        $lines[] = '⏳ ההזמנה ממתינה לאישור מנהל רכש — היא תטופל אחרי האישור.';
+    }
     return implode("\n", $lines);
 }
 
 function poagent_wa_status_he(string $status): string
 {
     return [
+        'pending'   => 'ממתינה לאישור',
         'open'      => 'פתוחה',
         'prcv'      => 'נקלטה חלקית',
         'closed'    => 'נסגרה',

@@ -10,7 +10,7 @@
 // Edited on users.php.
 require_once __DIR__ . '/UserRoles.php';
 
-define('POAGENT_USER_PROFILES_FILE', __DIR__ . '/../user_profiles.json');
+if (!defined('POAGENT_USER_PROFILES_FILE')) define('POAGENT_USER_PROFILES_FILE', __DIR__ . '/../user_profiles.json');   // tests use their own
 
 /** The distribution lists: key → Hebrew name. "purchasing_managers" is everyone marked pm (not chosen per user). */
 const POAGENT_NOTIFY_LISTS = [

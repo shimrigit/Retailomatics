@@ -300,7 +300,7 @@ class PriorityTasks
      * Returns ['ok', 'code', 'message', 'result', 'shot', 'log'] — code: OK,
      * the script's errorCode, TIMEOUT or SCRIPT_FAILED.
      */
-    private static function runScript(string $script, array $input, string $base): array
+    private static function runScript(string $script, array $input, string $base, int $timeoutS = POAGENT_PRIORITY_TIMEOUT_S): array
     {
         $inputPath = "{$base}_input.json";
         $resultPath = "{$base}_result.json";
@@ -308,7 +308,7 @@ class PriorityTasks
         $logPath = "{$base}_log.txt";
         poagent_write_json_atomic($inputPath, $input);
 
-        set_time_limit(POAGENT_PRIORITY_TIMEOUT_S + 30);
+        set_time_limit($timeoutS + 30);
         $proc = proc_open(
             [POAGENT_NODE_EXE, $script, $inputPath, '--result', $resultPath, '--shot', $shotPath],
             [0 => ['pipe', 'r'], 1 => ['file', $logPath, 'w'], 2 => ['redirect', 1]],
@@ -319,7 +319,7 @@ class PriorityTasks
             return self::fail('SCRIPT_FAILED', 'Could not start node');
         }
         fclose($pipes[0]);
-        $deadline = time() + POAGENT_PRIORITY_TIMEOUT_S;
+        $deadline = time() + $timeoutS;
         $timedOut = false;
         while (proc_get_status($proc)['running']) {
             if (time() > $deadline) {
@@ -348,6 +348,19 @@ class PriorityTasks
             'shot'    => $shot,
             'log'     => $log,
         ];
+    }
+
+    /**
+     * The compliance check (lib/Compliance.php): reads the status of Priority documents with read-status.js —
+     * READ ONLY. $docs: [['type' => po|gr, 'number' => PO26…|GR26…]]. Same lock, outbox files and return shape as
+     * the other runs; the timeout grows with the number of documents (~20 s each).
+     */
+    public static function readStatus(array $docs): array
+    {
+        return self::withRunLock(function () use ($docs) {
+            $base = POAGENT_PRIORITY_OUTBOX . '/status_' . date('ymd-His');
+            return self::runScript(POAGENT_PRIORITY_SCRIPT_DIR . '/read-status.js', ['docs' => array_values($docs)], $base, 90 + 30 * count($docs));
+        });
     }
 
     /**

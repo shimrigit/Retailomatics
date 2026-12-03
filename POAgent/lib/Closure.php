@@ -180,7 +180,8 @@ function poagent_closure_label(array $po): string
     if (!$c) return '';
     $cancel = ($c['kind'] ?? 'close') === 'cancel';
     return ($cancel ? '✖ בוטלה ע"י ' : '🔒 נסגרה בהחלטה ע"י ') . ($c['by_name'] ?? '') . ' · ' . date('d/m/Y H:i', strtotime((string) $c['at']))
-        . ' · ' . (($cancel ? POAGENT_CANCEL_REASONS : POAGENT_CLOSE_REASONS)[$c['reason'] ?? ''] ?? '') . (($c['note'] ?? '') !== '' ? ' — ' . $c['note'] : '');
+        . ' · ' . (($c['reason'] ?? '') === 'priority' ? 'לפי פריוריטי' : (($cancel ? POAGENT_CANCEL_REASONS : POAGENT_CLOSE_REASONS)[$c['reason'] ?? ''] ?? ''))
+        . (($c['note'] ?? '') !== '' ? ' — ' . $c['note'] : '');
 }
 
 /** "📤 נשלחה לספק · date · by X", or '' */

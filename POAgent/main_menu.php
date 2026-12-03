@@ -39,6 +39,10 @@ if (poagent_is_purchasing_manager($generatorId)): $waiting = count(poagent_pendi
 <div class="row-gap"></div>
 <a class="btn secondary" href="links.php">🔗 קישור מחירונים</a>
 <div class="row-gap"></div>
+<?php require_once __DIR__ . '/lib/UserRoles.php'; if (poagent_is_purchasing_manager($generatorId) || poagent_is_bou($generatorId)): ?>
+<a class="btn secondary" href="compliance.php">🔍 בדיקת תאימות מול פריוריטי</a>
+<div class="row-gap"></div>
+<?php endif; ?>
 <a class="btn secondary" href="index.php?logout=1">🚪 יציאה / החלף משתמש</a>
 <?php endif; ?>
 

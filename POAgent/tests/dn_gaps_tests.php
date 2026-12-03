@@ -12,11 +12,14 @@ define('POAGENT_DNDIR', DNG_DIR . '/DNdir');
 define('POAGENT_USER_PROFILES_FILE', DNG_DIR . '/user_profiles.json');
 define('POAGENT_NOTIFY_OUTBOX', DNG_DIR . '/NotifyOutbox');
 define('POAGENT_NOTIFY_CONFIG', DNG_DIR . '/no_notify_config.json');
+define('POAGENT_USER_ROLES_FILE', DNG_DIR . '/user_roles.json');
 foreach (['POdir', 'POcounter', 'DNdir'] as $d) mkdir(DNG_DIR . '/' . $d, 0777, true);
+file_put_contents(DNG_DIR . '/user_roles.json', json_encode(['מנהל' => 'bou']));
 
 require_once __DIR__ . '/../lib/DNPipeline.php';
 require_once __DIR__ . '/../lib/DNGaps.php';
 require_once __DIR__ . '/../lib/SupplierStore.php';
+require_once __DIR__ . '/../lib/Closure.php';
 
 $fails = 0;
 function t_check(bool $ok, string $what, string $detail = ''): void
@@ -105,6 +108,67 @@ $third = DNStore::importPages($pf['core_name'], [['bytes' => file_get_contents($
 t_check(is_file($conf['image_path']) && count(DNStore::listForPo($pf['core_name'])) === 1 && is_file($third['image_path']),
     'a PO with a confirmed DN: a new photo leaves the confirmed one (photo + record) alone');
 t_check(DNStore::discardPendingExcept($pp['core_name']) === 1 && DNStore::findPendingImage($pp['core_name']) === null, '"מחק ותעלה מחדש" removes the pending photo');
+echo "\nStage 6 — a purchasing manager closes an order on purpose\n";
+poagent_profile_save('מנהל', true, 'pm@example.com', []);
+poagent_profile_save('בודק', false, 'gaps@example.com', []);
+$pc = POStore::createPO('בודק', $sup, [$it(0, 5), $it(1, 2)], 'בודק');
+$deliver($pc, [$dnItem(0, 3), $dnItem(1, 2), $dnItem(5, 1)]);   // part of line 1, all of line 2, plus an item not ordered
+$pc = POStore::loadByCoreName($pc['core_name']);
+t_check($pc['status'] === 'prcv', 'a part delivery → prcv');
+$err = '';
+try { poagent_po_close($pc['core_name'], 'בודק', 'בודק', 'enough'); } catch (Throwable $e) { $err = $e->getMessage(); }
+t_check(str_contains($err, 'רק מנהל רכש'), 'not a PM → may not close', $err);
+$err = '';
+try { poagent_po_close($pc['core_name'], 'מנהל', 'מנהל', 'other', ' '); } catch (Throwable $e) { $err = $e->getMessage(); }
+t_check(str_contains($err, 'יש לכתוב הסבר'), '"אחר" needs a note', $err);
+$before = $outbox();
+$closed = poagent_po_close($pc['core_name'], 'מנהל', 'מנהל', 'no_supply', 'אזל אצל הספק');
+$note = json_decode((string) file_get_contents(max(glob(POAGENT_NOTIFY_OUTBOX . '/*.json'))), true);
+t_check($closed['status'] === 'closed' && ($closed['closure']['reason'] ?? '') === 'no_supply' && ($closed['closure']['outstanding'][0]['missing'] ?? 0) === 2
+    && count($closed['closure']['outstanding']) === 1 && count(VSStore::listForPo($pc['core_name'])) === 1,
+    'closed: status closed, the reason, what was not delivered (2 of line 1); the delivery note kept', json_encode($closed['closure'] ?? null, JSON_UNESCAPED_UNICODE));
+t_check($outbox() === $before + 1 && ($note['to'][0]['user'] ?? '') === 'בודק' && str_contains($note['text'], 'הספק לא יספק את היתרה — אזל אצל הספק')
+    && str_contains($note['text'], 'הוזמנו 5, הגיעו 3'), 'the creator is told: who, why, what will not come', $note['text'] ?? '');
+t_check(str_contains(poagent_closure_label($closed), 'נסגרה בהחלטה ע"י מנהל') && poagent_close_blocker($closed) !== '', 'the label; a closed order can not be closed again');
+t_check(!poagent_closure_priority_pending($closed), 'not opened in Priority → no "close it in Priority" reminder');
+$pq = POStore::createPO('בודק', $sup, [$it(0, 4)], 'בודק');
+POStore::setPriorityInfo($pq['core_name'], ['po_number' => 'PO26009999', 'complete' => true]);
+$deliver(POStore::loadByCoreName($pq['core_name']), [$dnItem(0, 1)]);
+$cq = poagent_po_close($pq['core_name'], 'מנהל', 'מנהל', 'enough');
+t_check(poagent_closure_priority_pending($cq), 'opened in Priority + lines not delivered → the reminder: close it in Priority by hand');
+$mq = poagent_closure_mark_priority_closed($pq['core_name'], 'user1', 'משרד');
+t_check(!poagent_closure_priority_pending($mq) && ($mq['closure']['priority_closed_by_name'] ?? '') === 'משרד' && $mq['status'] === 'closed',
+    '[סגרתי בפריוריטי] → the reminder goes away, who marked it is kept');
+$re = poagent_po_reopen($pc['core_name'], 'מנהל', 'מנהל');
+t_check($re['status'] === 'prcv' && empty($re['closure']) && count($re['closure_history'] ?? []) === 1, 'reopen → back to prcv, the closure kept in the history');
+$po0 = POStore::createPO('מנהל', $sup, [$it(0, 1)], 'מנהל');
+$err = '';
+try { poagent_po_close($po0['core_name'], 'מנהל', 'מנהל', 'enough'); } catch (Throwable $e) { $err = $e->getMessage(); }
+t_check(str_contains($err, 'בטל אותה במקום לסגור'), 'nothing arrived → not "close" but "cancel"', $err);
+$before = $outbox();
+$c0 = poagent_po_cancel($po0['core_name'], 'מנהל', 'מנהל', 'mistake');
+t_check($c0['status'] === 'cancelled' && ($c0['closure']['kind'] ?? '') === 'cancel' && str_contains(poagent_closure_label($c0), 'בוטלה ע"י מנהל · ') && str_contains(poagent_closure_label($c0), 'הוזמנה בטעות')
+    && $outbox() === $before && !poagent_closure_priority_pending($c0),
+    "cancel: status cancelled, the reason; the PM's own order → no notification to themself; not in Priority → no reminder");
+$r0 = poagent_po_reopen($po0['core_name'], 'מנהל', 'מנהל');
+t_check($r0['status'] === 'open' && empty($r0['closure']), 'a cancelled order reopens → open');
+$err = '';
+try { poagent_po_cancel($pc['core_name'], 'מנהל', 'מנהל', 'mistake'); } catch (Throwable $e) { $err = $e->getMessage(); }
+t_check(str_contains($err, 'סגור אותה במקום לבטל'), 'something already arrived → not "cancel" but "close"', $err);
+$px = POStore::createPO('בודק', $sup, [$it(0, 3)], 'בודק');
+POStore::setPriorityInfo($px['core_name'], ['po_number' => 'PO26009998', 'complete' => true]);
+$sx = poagent_po_mark_sent($px['core_name'], 'user1', 'משרד');
+t_check(str_contains(poagent_sent_label($sx), 'נשלחה לספק') && str_contains(poagent_sent_label($sx), 'משרד'), '[נשלחה לספק] → marked, by whom');
+$cx = poagent_po_cancel($px['core_name'], 'מנהל', 'מנהל', 'other', 'הספק סגור החודש');
+$nx = json_decode((string) file_get_contents(max(glob(POAGENT_NOTIFY_OUTBOX . '/*.json'))), true);
+t_check(poagent_closure_priority_pending($cx) && ($nx['subject'] ?? '') === 'הזמנה בוטלה: ' . $px['unique_id'] && str_contains($nx['text'] ?? '', 'אחר — הספק סגור החודש')
+    && !str_contains($nx['text'] ?? '', 'פריוריטי'),
+    'cancelling an order that is in Priority → the reminder "cancel it in Priority"; the creator told (no Priority line in the mail)', $nx['text'] ?? '');
+DNStore::importImage($re['core_name'], $img);
+POStore::setStatus($re['core_name'], 'preocr');
+$err = '';
+try { poagent_po_close($re['core_name'], 'מנהל', 'מנהל', 'enough'); } catch (Throwable $e) { $err = $e->getMessage(); }
+t_check(str_contains($err, 'ממתינה לעיבוד'), 'a delivery note waiting for OCR → close it after (or delete it)', $err);
 // clean up
 $rm = function (string $d) use (&$rm) { foreach (glob($d . '/{,.}*', GLOB_BRACE) ?: [] as $f) { if (in_array(basename($f), ['.', '..'], true)) continue; is_dir($f) ? $rm($f) : unlink($f); } rmdir($d); };
 $rm(DNG_DIR);

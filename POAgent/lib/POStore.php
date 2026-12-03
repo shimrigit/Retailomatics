@@ -246,6 +246,24 @@ class POStore
         self::updateField($coreName, 'edits', $edits);
     }
 
+    /** A purchasing manager's decision to close the PO (lib/Closure.php), or null to drop it (reopened). */
+    public static function setClosure(string $coreName, ?array $closure): void
+    {
+        self::updateField($coreName, 'closure', $closure);
+    }
+
+    /** Sent to the supplier (marked by hand — done in Priority): {at, by, by_name}, or null to unmark. */
+    public static function setSent(string $coreName, ?array $sent): void
+    {
+        self::updateField($coreName, 'sent', $sent);
+    }
+
+    /** Earlier closures that were reopened: [closure + reopened_by, reopened_by_name, reopened_at]. */
+    public static function setClosureHistory(string $coreName, array $history): void
+    {
+        self::updateField($coreName, 'closure_history', $history);
+    }
+
     /** Sets the requested delivery date (Y-m-d) of a PO that has none yet. */
     public static function setDeliveryDate(string $coreName, string $deliveryDate): void
     {

@@ -456,6 +456,10 @@ function poagent_render_po_detail(array $record): void
             <?php if ($status === 'pending'): ?><br><span style="font-weight:normal;font-size:14px">עד האישור ההזמנה לא נפתחת בפריוריטי ולא ניתן לקלוט עבורה תעודת משלוח.</span><?php endif; ?>
         </p>
     <?php endif; ?>
+    <?php require_once __DIR__ . '/Closure.php';
+    if (($closureLabel = poagent_closure_label($record)) !== ''): ?>
+        <p style="background:#eef2f7;color:#1f3a5f;padding:8px 12px;border-radius:8px;font-weight:bold"><?= htmlspecialchars($closureLabel) ?></p>
+    <?php endif; ?>
     <p>
         <strong>ספק:</strong> <?= htmlspecialchars($record['supplier_id'] ?? '') ?>
         &nbsp; <strong>נוצר ע"י:</strong> <?= htmlspecialchars(poagent_generator_display($record)) ?>

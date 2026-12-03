@@ -7,6 +7,7 @@ require_once __DIR__ . '/lib/POStore.php';
 require_once __DIR__ . '/lib/DNStore.php';
 require_once __DIR__ . '/lib/VSStore.php';
 require_once __DIR__ . '/lib/UserRoles.php';
+require_once __DIR__ . '/lib/Closure.php';
 $generatorId = poagent_require_generator();
 $isBou = poagent_is_bou($generatorId);
 
@@ -113,7 +114,7 @@ ob_start(); ?>
         <td data-label="ספק"><?= htmlspecialchars($po['supplier_id'] ?? '') ?></td>
         <?php if ($showUserColumn): ?><td data-label="משתמש"><?= htmlspecialchars(poagent_generator_display($po)) ?></td><?php endif; ?>
         <td data-label="נוצר ב"><?= htmlspecialchars($po['date_generated'] ?? '') ?></td>
-        <td data-label="סטטוס"><span class="badge <?= htmlspecialchars($po['status'] ?? '') ?>"><?= htmlspecialchars($po['status'] ?? '') ?></span></td>
+        <td data-label="סטטוס"><span class="badge <?= htmlspecialchars($po['status'] ?? '') ?>"><?= htmlspecialchars($po['status'] ?? '') ?></span><?= !empty($po['closure']) ? ' <span title="' . (($po['closure']['kind'] ?? '') === 'cancel' ? 'בוטלה' : 'נסגרה') . ' בהחלטת מנהל רכש">' . (($po['closure']['kind'] ?? '') === 'cancel' ? '✖' : '🔒') . '</span>' : '' ?><?= !empty($po['sent']) ? ' <span title="נשלחה לספק">📤</span>' : '' ?><?= poagent_closure_priority_pending($po) ? '<br><span style="color:#8a4b00;font-size:13px;white-space:nowrap">⏳ ' . (($po['closure']['kind'] ?? '') === 'cancel' ? 'לבטל' : 'לסגור') . ' בפריוריטי</span>' : '' ?></td>
         <td data-label="פריוריטי">
             <?php
                 $priorityState = poagent_priority_state($po);

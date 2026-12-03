@@ -39,15 +39,7 @@ if ($po === null) {
 
 // Every pending photo, not just the newest: a review left without confirming (dn_import → dn_review) leaves its
 // photo pending too, so a PO can hold several — deleting only the newest showed the next one, as if nothing happened.
-$deleted = 0;
-while ($deleted < 50 && ($pending = DNStore::findPendingImage($poCoreName)) !== null) {
-    foreach (DNStore::pagePaths($pending['image_path']) as $page) {
-        @unlink($page);   // every page of it
-    }
-    if (is_file($pending['image_path'])) break;   // could not delete — don't loop on it
-    $deleted++;
-}
-if ($deleted > 0) {
+if (DNStore::discardPendingExcept($poCoreName) > 0) {
     $allVs = VSStore::listForPo($poCoreName);
     $newStatus = DiffEngine::statusFromHistory($po, $allVs);
     if ($newStatus !== $po['status']) {

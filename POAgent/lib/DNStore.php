@@ -66,6 +66,7 @@ class DNStore
             }
             $paths[] = $path;
         }
+        self::discardPendingExcept($poCoreName, $dnCoreName);
         return ['dn_core_name' => $dnCoreName, 'image_path' => $firstPath, 'image_filename' => basename($firstPath), 'pages' => $paths];
     }
 
@@ -126,6 +127,7 @@ class DNStore
         if (!copy($sourcePath, $destPath)) {
             throw new RuntimeException('שגיאה בהעתקת הקובץ ל-DNdir');
         }
+        self::discardPendingExcept($poCoreName, $dnCoreName);
 
         return [
             'dn_core_name'   => $dnCoreName,
@@ -184,6 +186,7 @@ class DNStore
         if (!move_uploaded_file($tmpPath, $destPath)) {
             throw new RuntimeException('שגיאה בשמירת התמונה שהועלתה ל-DNdir');
         }
+        self::discardPendingExcept($poCoreName, $dnCoreName);
 
         return [
             'dn_core_name'   => $dnCoreName,
@@ -295,6 +298,32 @@ class DNStore
         }
         usort($pending, fn($a, $b) => strcmp($b['dn_core_name'], $a['dn_core_name']));
         return $pending[0];
+    }
+
+    /**
+     * A new photo for a PO replaces the one still waiting for OCR (user, Dec 3 2026): uploading again means
+     * "this one instead" — before, each upload (or a review left unconfirmed) piled up another pending photo.
+     * Deletes every pending photo of the PO (all its pages) except $keepDnCoreName. Finalized DNs (with a JSON)
+     * are never touched. Returns how many were deleted.
+     */
+    public static function discardPendingExcept(string $poCoreName, string $keepDnCoreName = ''): int
+    {
+        $n = 0;
+        for ($guard = 0; $guard < 50; $guard++) {
+            $extPattern = '{' . implode(',', self::ALLOWED_IMAGE_EXT) . '}';
+            $found = null;
+            foreach (glob(POAGENT_DNDIR . "/{$poCoreName}_DN_*.{$extPattern}", GLOB_BRACE) ?: [] as $path) {
+                $core = pathinfo($path, PATHINFO_FILENAME);
+                if (preg_match('/_p\d+$/', $core) || $core === $keepDnCoreName || is_file(POAGENT_DNDIR . "/{$core}.json")) continue;
+                $found = $path;
+                break;
+            }
+            if ($found === null) break;
+            foreach (self::pagePaths($found) as $page) @unlink($page);
+            if (is_file($found)) break;   // could not delete — don't loop on it
+            $n++;
+        }
+        return $n;
     }
 
     /**

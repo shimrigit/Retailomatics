@@ -87,6 +87,24 @@ $po = POStore::createPO('בודק', $sup, [$it(0, 4)], 'בודק');
 $r = $deliver($po, [$dnItem(0, 1)]);
 t_check(($r['gaps_notice']['result'] ?? '') === 'no_recipients' && $r['new_status'] === 'prcv', 'nobody on "פערים בתעודות" → recorded as no recipients, the delivery itself saved');
 
+// 7. a new photo replaces the one still pending; a finalized DN is never touched
+$img = DNG_DIR . '/x.png';
+file_put_contents($img, base64_decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="));
+$pp = POStore::createPO('בודק', $sup, [$it(0, 1)], 'בודק');
+$first = DNStore::importImage($pp['core_name'], $img);
+sleep(1);
+$second = DNStore::importImage($pp['core_name'], $img);
+$pend = DNStore::findPendingImage($pp['core_name']);
+t_check(!is_file($first['image_path']) && is_file($second['image_path']) && ($pend['dn_core_name'] ?? '') === $second['dn_core_name'],
+    'uploading again replaces the pending photo (one pending, the newest)');
+$pf = POStore::createPO('בודק', $sup, [$it(0, 2)], 'בודק');
+$conf = DNStore::importImage($pf['core_name'], $img);   // a photo that went through OCR and was confirmed
+DNStore::finalize($conf['dn_core_name'], ['dn_core_name' => $conf['dn_core_name'], 'po_core_name' => $pf['core_name'], 'extracted_at' => date('c'), 'items' => []]);
+sleep(1);
+$third = DNStore::importPages($pf['core_name'], [['bytes' => file_get_contents($img), 'ext' => 'png']]);
+t_check(is_file($conf['image_path']) && count(DNStore::listForPo($pf['core_name'])) === 1 && is_file($third['image_path']),
+    'a PO with a confirmed DN: a new photo leaves the confirmed one (photo + record) alone');
+t_check(DNStore::discardPendingExcept($pp['core_name']) === 1 && DNStore::findPendingImage($pp['core_name']) === null, '"מחק ותעלה מחדש" removes the pending photo');
 // clean up
 $rm = function (string $d) use (&$rm) { foreach (glob($d . '/{,.}*', GLOB_BRACE) ?: [] as $f) { if (in_array(basename($f), ['.', '..'], true)) continue; is_dir($f) ? $rm($f) : unlink($f); } rmdir($d); };
 $rm(DNG_DIR);

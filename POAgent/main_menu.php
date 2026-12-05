@@ -30,6 +30,10 @@ if (poagent_is_purchasing_manager($generatorId)): $waiting = count(poagent_pendi
 <div class="row-gap"></div>
 <a class="btn secondary" href="po_list.php<?= $isMobile ? '?mine=1' : '' ?>">📋 היסטוריית הזמנות</a>
 <div class="row-gap"></div>
+<?php require_once __DIR__ . '/lib/UserRoles.php'; if (poagent_is_purchasing_manager($generatorId) || poagent_is_bou($generatorId)): ?>
+<a class="btn secondary" href="reports.php">📊 דוחות</a>
+<div class="row-gap"></div>
+<?php endif; ?>
 <?php if ($isMobile): ?>
 <a class="btn secondary" href="m/logout.php">🚪 יציאה</a>
 <?php else: ?>

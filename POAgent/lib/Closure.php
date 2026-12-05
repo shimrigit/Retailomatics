@@ -7,8 +7,9 @@
 //            else is created — the delivery notes already record what came ("ordered A, got B, fine" = close).
 //   cancel — nothing came (open): "cancelled" with a reason. Never deleted: the number may already be at the supplier
 //            or in Priority, and the report (stage 7) shows it.
-// An order closed by itself (everything arrived) has no "closure" — that stays as it was (decision Dec 3, 2026).
-// The creator is told (not a PM ending their own order). A PM can reopen either one (back to open / prcv).
+// An order closes by itself only when everything came exactly as ordered (no "closure"); over-delivery / items not
+// ordered stay open for a decision (Dec 5 2026). The creator is told (not a PM ending their own order).
+// No reopening (Dec 5 2026): a closed or cancelled order is final — to go on, make a new order (or duplicate it).
 //
 // Priority (decision Dec 3, 2026): POAgent never changes an existing Priority document. When the order is in
 // Priority, ending it here leaves a reminder ("close / cancel it in Priority too") until a user marks it done —
@@ -126,21 +127,11 @@ function poagent_po_end(string $kind, string $coreName, string $pmId, string $pm
     return $po;
 }
 
-/** Reopens an order a PM closed or cancelled: back to what its deliveries say (open / prcv). Returns the updated PO. */
+/** Reopening is not allowed (kept so old callers get a clear message). */
 function poagent_po_reopen(string $coreName, string $pmId, string $pmName): array
 {
-    if (!poagent_is_purchasing_manager($pmId)) throw new RuntimeException('רק מנהל רכש יכול לפתוח הזמנה מחדש');
-    $po = POStore::loadByCoreName($coreName);
-    if (!$po) throw new RuntimeException('ההזמנה לא נמצאה');
-    if (!in_array($po['status'] ?? '', ['closed', 'cancelled'], true) || empty($po['closure'])) throw new RuntimeException('ההזמנה לא נסגרה או בוטלה בהחלטה');
-    $status = DiffEngine::statusFromHistory($po, VSStore::listForPo($coreName));
-    if ($status === 'closed') throw new RuntimeException('כל הפריטים כבר התקבלו — אין מה לפתוח');
-    $history = $po['closure_history'] ?? [];
-    $history[] = $po['closure'] + ['reopened_by' => $pmId, 'reopened_by_name' => $pmName, 'reopened_at' => date('c')];
-    POStore::setClosureHistory($coreName, $history);
-    POStore::setClosure($coreName, null);
-    POStore::setStatus($coreName, $status);
-    return POStore::loadByCoreName($coreName);
+    // No reopening (Dec 5 2026): closed / cancelled is final — a new order (or a duplicate) instead.
+    throw new RuntimeException('הזמנה שנסגרה או בוטלה היא סופית — כדי להמשיך, צור הזמנה חדשה (או שכפל אותה).');
 }
 
 /** Is this order ended here but still open in Priority (waiting for someone to end it there by hand)? */

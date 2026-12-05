@@ -20,6 +20,7 @@ require_once __DIR__ . '/../lib/DNPipeline.php';
 require_once __DIR__ . '/../lib/DNGaps.php';
 require_once __DIR__ . '/../lib/SupplierStore.php';
 require_once __DIR__ . '/../lib/Closure.php';
+require_once __DIR__ . '/../lib/StatusReport.php';
 
 $fails = 0;
 function t_check(bool $ok, string $what, string $detail = ''): void
@@ -123,7 +124,8 @@ try { poagent_po_close($pc['core_name'], 'מנהל', 'מנהל', 'other', ' '); 
 t_check(str_contains($err, 'יש לכתוב הסבר'), '"אחר" needs a note', $err);
 $before = $outbox();
 $closed = poagent_po_close($pc['core_name'], 'מנהל', 'מנהל', 'no_supply', 'אזל אצל הספק');
-$note = json_decode((string) file_get_contents(max(glob(POAGENT_NOTIFY_OUTBOX . '/*.json'))), true);
+$note = [];
+foreach (glob(POAGENT_NOTIFY_OUTBOX . '/*.json') as $nf) { $j = json_decode((string) file_get_contents($nf), true); if (($j['meta']['core_name'] ?? '') === $pc['core_name'] && ($j['meta']['type'] ?? '') === 'po_closed') $note = $j; }
 t_check($closed['status'] === 'closed' && ($closed['closure']['reason'] ?? '') === 'no_supply' && ($closed['closure']['outstanding'][0]['missing'] ?? 0) === 2
     && count($closed['closure']['outstanding']) === 1 && count(VSStore::listForPo($pc['core_name'])) === 1,
     'closed: status closed, the reason, what was not delivered (2 of line 1); the delivery note kept', json_encode($closed['closure'] ?? null, JSON_UNESCAPED_UNICODE));
@@ -139,8 +141,9 @@ t_check(poagent_closure_priority_pending($cq), 'opened in Priority + lines not d
 $mq = poagent_closure_mark_priority_closed($pq['core_name'], 'user1', 'משרד');
 t_check(!poagent_closure_priority_pending($mq) && ($mq['closure']['priority_closed_by_name'] ?? '') === 'משרד' && $mq['status'] === 'closed',
     '[סגרתי בפריוריטי] → the reminder goes away, who marked it is kept');
-$re = poagent_po_reopen($pc['core_name'], 'מנהל', 'מנהל');
-t_check($re['status'] === 'prcv' && empty($re['closure']) && count($re['closure_history'] ?? []) === 1, 'reopen → back to prcv, the closure kept in the history');
+$err = '';
+try { poagent_po_reopen($pc['core_name'], 'מנהל', 'מנהל'); } catch (Throwable $e) { $err = $e->getMessage(); }
+t_check(str_contains($err, 'סופית') && POStore::loadByCoreName($pc['core_name'])['status'] === 'closed', 'no reopening: a closed order is final (a new order instead)', $err);
 $po0 = POStore::createPO('מנהל', $sup, [$it(0, 1)], 'מנהל');
 $err = '';
 try { poagent_po_close($po0['core_name'], 'מנהל', 'מנהל', 'enough'); } catch (Throwable $e) { $err = $e->getMessage(); }
@@ -150,25 +153,69 @@ $c0 = poagent_po_cancel($po0['core_name'], 'מנהל', 'מנהל', 'mistake');
 t_check($c0['status'] === 'cancelled' && ($c0['closure']['kind'] ?? '') === 'cancel' && str_contains(poagent_closure_label($c0), 'בוטלה ע"י מנהל · ') && str_contains(poagent_closure_label($c0), 'הוזמנה בטעות')
     && $outbox() === $before && !poagent_closure_priority_pending($c0),
     "cancel: status cancelled, the reason; the PM's own order → no notification to themself; not in Priority → no reminder");
-$r0 = poagent_po_reopen($po0['core_name'], 'מנהל', 'מנהל');
-t_check($r0['status'] === 'open' && empty($r0['closure']), 'a cancelled order reopens → open');
 $err = '';
-try { poagent_po_cancel($pc['core_name'], 'מנהל', 'מנהל', 'mistake'); } catch (Throwable $e) { $err = $e->getMessage(); }
+try { poagent_po_reopen($po0['core_name'], 'מנהל', 'מנהל'); } catch (Throwable $e) { $err = $e->getMessage(); }
+t_check(str_contains($err, 'סופית'), 'no reopening: a cancelled order is final too', $err);
+$pc2 = POStore::createPO('בודק', $sup, [$it(0, 4)], 'בודק');
+$deliver(POStore::loadByCoreName($pc2['core_name']), [$dnItem(0, 1)]);
+$err = '';
+try { poagent_po_cancel($pc2['core_name'], 'מנהל', 'מנהל', 'mistake'); } catch (Throwable $e) { $err = $e->getMessage(); }
 t_check(str_contains($err, 'סגור אותה במקום לבטל'), 'something already arrived → not "cancel" but "close"', $err);
 $px = POStore::createPO('בודק', $sup, [$it(0, 3)], 'בודק');
 POStore::setPriorityInfo($px['core_name'], ['po_number' => 'PO26009998', 'complete' => true]);
 $sx = poagent_po_mark_sent($px['core_name'], 'user1', 'משרד');
 t_check(str_contains(poagent_sent_label($sx), 'נשלחה לספק') && str_contains(poagent_sent_label($sx), 'משרד'), '[נשלחה לספק] → marked, by whom');
 $cx = poagent_po_cancel($px['core_name'], 'מנהל', 'מנהל', 'other', 'הספק סגור החודש');
-$nx = json_decode((string) file_get_contents(max(glob(POAGENT_NOTIFY_OUTBOX . '/*.json'))), true);
+$nx = [];
+foreach (glob(POAGENT_NOTIFY_OUTBOX . '/*.json') as $nf) { $j = json_decode((string) file_get_contents($nf), true); if (($j['meta']['core_name'] ?? '') === $px['core_name'] && ($j['meta']['type'] ?? '') === 'po_cancelled') $nx = $j; }
 t_check(poagent_closure_priority_pending($cx) && ($nx['subject'] ?? '') === 'הזמנה בוטלה: ' . $px['unique_id'] && str_contains($nx['text'] ?? '', 'אחר — הספק סגור החודש')
     && !str_contains($nx['text'] ?? '', 'פריוריטי'),
     'cancelling an order that is in Priority → the reminder "cancel it in Priority"; the creator told (no Priority line in the mail)', $nx['text'] ?? '');
-DNStore::importImage($re['core_name'], $img);
-POStore::setStatus($re['core_name'], 'preocr');
+DNStore::importImage($pc2['core_name'], $img);
+POStore::setStatus($pc2['core_name'], 'preocr');
 $err = '';
-try { poagent_po_close($re['core_name'], 'מנהל', 'מנהל', 'enough'); } catch (Throwable $e) { $err = $e->getMessage(); }
+try { poagent_po_close($pc2['core_name'], 'מנהל', 'מנהל', 'enough'); } catch (Throwable $e) { $err = $e->getMessage(); }
 t_check(str_contains($err, 'ממתינה לעיבוד'), 'a delivery note waiting for OCR → close it after (or delete it)', $err);
+echo "\nStage 7 — the status report (A–E, price gap)\n";
+$L = fn($po) => poagent_report_row(POStore::loadByCoreName($po['core_name']))['letter'];
+$ra = POStore::createPO('בודק', $sup, [$it(0, 2), $it(1, 2)], 'בודק');
+t_check($L($ra) === 'A', 'approved, not sent, nothing came → A');
+poagent_po_mark_sent($ra['core_name'], 'מנהל', 'מנהל');
+t_check($L($ra) === 'B', 'marked sent → B');
+$deliver(POStore::loadByCoreName($ra['core_name']), [$dnItem(0, 2)]);
+t_check($L($ra) === 'D', 'part came, open → D');
+poagent_po_close($ra['core_name'], 'מנהל', 'מנהל', 'enough');
+t_check($L($ra) === 'E', 'part came, closed by decision → E');
+$rb = POStore::createPO('בודק', $sup, [$it(0, 2)], 'בודק');
+$deliver(POStore::loadByCoreName($rb['core_name']), [$dnItem(0, 2, $cat[0]['price_agorot'] + 50)]);
+$row = poagent_report_row(POStore::loadByCoreName($rb['core_name']));
+t_check($row['letter'] === 'C' && $row['price_gap'] === 100 && $row['price_gap_lines'] === 1, 'everything came → C; +₪0.50 × 2 = a ₪1.00 price gap', json_encode($row, JSON_UNESCAPED_UNICODE));
+$rg = POStore::createPO('בודק', $sup, [$it(0, 1)], 'בודק');
+$deliver(POStore::loadByCoreName($rg['core_name']), [$dnItem(0, 1), $dnItem(5, 1)]);
+t_check($L($rg) === 'D' && POStore::loadByCoreName($rg['core_name'])['status'] === 'prcv', 'everything + an item not ordered → stays open for a decision → D');
+poagent_po_close($rg['core_name'], 'מנהל', 'מנהל', 'enough');
+t_check($L($rg) === 'E', '… the PM closes it → E');
+$ro = POStore::createPO('בודק', $sup, [$it(0, 1)], 'בודק');
+$deliver(POStore::loadByCoreName($ro['core_name']), [$dnItem(0, 2)]);
+t_check($L($ro) === 'D', 'more than ordered → not closed by itself → D');
+require_once __DIR__ . '/../lib/Compliance.php';
+$acts = fn($po, $st) => array_column(poagent_compliance_issues(POStore::loadByCoreName($po['core_name']), $st, []), 'action');
+$rn = POStore::createPO('בודק', $sup, [$it(0, 1)], 'בודק');
+t_check(in_array('cancel', $acts($rn, 'סגורה'), true) && in_array('close', $acts($ro, 'סגורה'), true), 'compliance: closed in Priority → cancel here if no goods came, close if some did');
+$z = $it(0, 2); $z['unit_price_agorot'] = 0;
+$rz = POStore::createPO('בודק', $sup, [$z], 'בודק');
+$deliver(POStore::loadByCoreName($rz['core_name']), [$dnItem(0, 2, 990)]);
+t_check(poagent_report_row(POStore::loadByCoreName($rz['core_name']))['price_gap'] === 0, 'a line ordered at "מיטבי" that came with a price → no price gap');
+$rx = POStore::createPO('מנהל', $sup, [$it(0, 1)], 'מנהל');
+poagent_po_cancel($rx['core_name'], 'מנהל', 'מנהל', 'mistake');
+t_check($L($rx) === 'X', 'cancelled → X');
+$rep = poagent_report(date('Y-m-d'), date('Y-m-d'), true);
+t_check(!array_filter($rep['rows'], fn($r) => !in_array($r['letter'], POAGENT_REPORT_OPEN, true)), '"רק פתוחות" → only A / B / D');
+$rep = poagent_report(date('Y-m-d'), date('Y-m-d'), false, true);
+t_check($rep['rows'] && !array_filter($rep['rows'], fn($r) => $r['price_gap'] === 0) && str_contains(poagent_report_text($rep), 'פער מחיר:'), '"רק עם הפרשי מחיר" → only orders with a gap; the mail text lists it');
+$txt = poagent_report_text(poagent_report(date('Y-m-d'), date('Y-m-d')));
+t_check(str_contains($txt, 'C: ') && str_contains($txt, 'מקרא') && str_contains($txt, POAGENT_REPORT_HELP['B']), 'the mail text counts every letter (0 too) and explains them');
+t_check(poagent_report('2000-01-01', '2000-01-31')['rows'] === [], 'dates outside → nothing');
 // clean up
 $rm = function (string $d) use (&$rm) { foreach (glob($d . '/{,.}*', GLOB_BRACE) ?: [] as $f) { if (in_array(basename($f), ['.', '..'], true)) continue; is_dir($f) ? $rm($f) : unlink($f); } rmdir($d); };
 $rm(DNG_DIR);

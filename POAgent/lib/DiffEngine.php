@@ -168,8 +168,10 @@ class DiffEngine
      * Cumulative status implied purely by a PO's existing VS history
      * (ignoring any transient wrapper status like "preocr" — see
      * lib/UserRoles.php) — 'open' (nothing received yet across any
-     * delivery), 'prcv' (some but not all), 'closed' (everything owed
-     * received). Shared by DNPipeline::finalizeDelivery()'s status
+     * delivery), 'prcv' (something came but not exactly the order), 'closed'
+     * (every line in exactly the quantity ordered, nothing not ordered —
+     * decision Dec 5 2026: over-delivery / extras wait for a purchasing
+     * manager's decision, report letter D → E). Shared by DNPipeline::finalizeDelivery()'s status
      * transition and dn_delete_pending.php (what status a PO reverts to
      * once a pending, not-yet-processed delivery is discarded — must
      * reflect any PRIOR finalized deliveries, not just default to 'open'
@@ -178,7 +180,9 @@ class DiffEngine
     public static function statusFromHistory(array $po, array $allVs): string
     {
         $receivedTotal = [];
+        $extras = 0;
         foreach ($allVs as $v) {
+            $extras += count($v['unmatched_dn_items'] ?? []);
             foreach ($v['line_items'] ?? [] as $line) {
                 $barcode = (string) ($line['barcode'] ?? '');
                 $receivedTotal[$barcode] = ($receivedTotal[$barcode] ?? 0) + (int) ($line['dn_qty'] ?? 0);
@@ -191,14 +195,14 @@ class DiffEngine
             if ($received > 0) {
                 $anyReceived = true;
             }
-            if ($received < (int) $item['qty']) {
+            if ($received !== (int) $item['qty']) {
                 $allFulfilled = false;
             }
         }
-        if (!$anyReceived) {
+        if (!$anyReceived && $extras === 0) {
             return 'open';
         }
-        return $allFulfilled ? 'closed' : 'prcv';
+        return $allFulfilled && $extras === 0 ? 'closed' : 'prcv';
     }
 
     /**

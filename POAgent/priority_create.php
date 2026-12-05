@@ -20,6 +20,14 @@ if (!$po) {
     header('Location: po_list.php');
     exit;
 }
+if (in_array($po['status'] ?? '', ['cancelled', 'closed'], true) && empty($po['priority']['po_number'])) {   // ended before it was opened there
+    poagent_render_head('POAgent – ההזמנה הסתיימה');
+    echo '<h2>ההזמנה ' . (($po['status'] ?? '') === 'cancelled' ? 'בוטלה' : 'נסגרה') . '</h2><p>הזמנה ' . htmlspecialchars($po['unique_id'] ?? '')
+        . ' לא תיפתח בפריוריטי. אם צריך — פתח אותה מחדש במסך ההזמנה.</p>'
+        . '<a class="btn secondary" href="po_view.php?core_name=' . urlencode($coreName) . '">חזרה להזמנה</a>';
+    poagent_render_foot();
+    exit;
+}
 if (($po['status'] ?? '') === 'pending') {   // not before a purchasing manager approves it (lib/Approvals.php)
     poagent_render_head('POAgent – ממתינה לאישור');
     echo '<h2>ההזמנה ממתינה לאישור מנהל רכש</h2><p>הזמנה ' . htmlspecialchars($po['unique_id'] ?? '') . ' תיפתח בפריוריטי רק אחרי שמנהל רכש יאשר אותה.</p>'

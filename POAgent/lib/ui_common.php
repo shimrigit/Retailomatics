@@ -572,6 +572,8 @@ function poagent_render_priority_link(array $po): void
     <?php elseif ($priority): ?>
         <p style="color:#721c24">⚠️ <strong>נפתחה חלקית בפריוריטי:</strong> <?= htmlspecialchars($priority['po_number']) ?>
             &nbsp;<a href="<?= htmlspecialchars($href) ?>">פרטים</a></p>
+    <?php elseif (in_array($po['status'] ?? '', ['cancelled', 'closed'], true)): ?>
+        <p class="muted">לא נפתחה בפריוריטי (ההזמנה <?= ($po['status'] ?? '') === 'cancelled' ? 'בוטלה' : 'נסגרה' ?>).</p>
     <?php else: ?>
         <a class="btn" href="<?= htmlspecialchars($href) ?>">צור הזמנת רכש בפריוריטי</a>
     <?php endif; ?>

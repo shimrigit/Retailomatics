@@ -58,13 +58,16 @@ function poagent_compliance_issues(array $po, string $poStatus, array $receipts)
     $here = (string) ($po['status'] ?? '');
     $c = $po['closure'] ?? null;
     $activeHere = in_array($here, ['open', 'prcv', 'preocr'], true);
+    $gotHere = DiffEngine::statusFromHistory($po, VSStore::listForPo((string) $po['core_name'])) !== 'open';   // goods taken in here → close, none → cancel
+    $endAct = $gotHere ? 'close' : 'cancel';
+    $hereHe = ['open' => 'פתוחה', 'prcv' => 'נקלטה חלקית', 'preocr' => 'עם תעודה שממתינה לעיבוד'][$here] ?? $here;
     if ($poStatus === '') {
         $issues[] = ['level' => 'warn', 'text' => "ההזמנה {$num} לא נמצאה בפריוריטי", 'action' => ''];
     } elseif (in_array($poStatus, POAGENT_PRI_PO_CLOSED, true)) {
-        if ($activeHere) $issues[] = ['level' => 'warn', 'text' => "סגורה בפריוריטי — ב-POAgent עדיין {$here}", 'action' => 'close'];
+        if ($activeHere) $issues[] = ['level' => 'warn', 'text' => "סגורה בפריוריטי — ב-POAgent עדיין {$hereHe}" . ($gotHere ? '' : ' (לא נקלטה סחורה → מבוטלת)'), 'action' => $endAct];
         elseif (poagent_closure_priority_pending($po)) $issues[] = ['level' => 'info', 'text' => 'בוצע בפריוריטי (סגורה) — לא סומן כאן', 'action' => 'done'];
     } elseif (in_array($poStatus, POAGENT_PRI_PO_CANCELLED, true)) {
-        if ($activeHere) $issues[] = ['level' => 'warn', 'text' => "{$poStatus} בפריוריטי — ב-POAgent עדיין {$here}", 'action' => 'cancel'];
+        if ($activeHere) $issues[] = ['level' => 'warn', 'text' => "{$poStatus} בפריוריטי — ב-POAgent עדיין {$hereHe}" . ($gotHere ? ' (נקלטה סחורה → סגורה)' : ''), 'action' => $endAct];
         elseif (poagent_closure_priority_pending($po)) $issues[] = ['level' => 'info', 'text' => "בוצע בפריוריטי ({$poStatus}) — לא סומן כאן", 'action' => 'done'];
     } else {   // still active in Priority
         if (in_array($poStatus, POAGENT_PRI_PO_SENT, true) && empty($po['sent']) && $here !== 'cancelled') {

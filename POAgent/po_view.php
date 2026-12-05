@@ -126,12 +126,8 @@ poagent_render_head('POAgent – הזמנה ' . ($po['unique_id'] ?? ''), 2000);
             <p class="muted" style="margin-top:10px">✔ <?= $pCancel ? 'בוטלה' : 'נסגרה' ?> גם בפריוריטי — סומן ע"י <?= htmlspecialchars($po['closure']['priority_closed_by_name'] ?? '') ?>
                 · <?= htmlspecialchars(date('d/m/Y H:i', strtotime($po['closure']['priority_closed_at']))) ?></p>
         <?php endif; ?>
-        <?php if ($isPm && !empty($po['closure'])): ?>
-            <form method="post" action="po_close.php" style="margin-top:14px">
-                <input type="hidden" name="core_name" value="<?= htmlspecialchars($coreName) ?>">
-                <input type="hidden" name="act" value="reopen">
-                <button type="submit" class="btn secondary" onclick="return confirm('לפתוח את ההזמנה מחדש?')">🔓 פתח מחדש</button>
-            </form>
+        <?php if (!empty($po['closure'])): ?>
+            <p class="muted" style="margin-top:10px;font-size:13px">ההזמנה סופית. כדי להמשיך — הזמנה חדשה (או שכפול).</p>
         <?php endif; ?>
     </div>
 
@@ -140,7 +136,9 @@ poagent_render_head('POAgent – הזמנה ' . ($po['unique_id'] ?? ''), 2000);
             <p class="muted">⏳ ההזמנה ממתינה לאישור מנהל רכש — תעודות משלוח נקלטות רק אחרי האישור.</p>
         <?php elseif (empty($dns) && $pending === null): ?>
             <p class="muted">טרם התקבלו תעודות משלוח עבור הזמנה זו.</p>
-            <a class="btn" href="dn_select_po.php">📷 העלה תעודת משלוח</a>
+            <?php if (in_array($po['status'] ?? '', ['open', 'prcv'], true)):   // not for a cancelled / closed order ?>
+                <a class="btn" href="dn_select_po.php">📷 העלה תעודת משלוח</a>
+            <?php endif; ?>
         <?php else: ?>
             <?php $vsRecordsSoFar = []; ?>
             <?php foreach ($dns as $i => $dn): ?>

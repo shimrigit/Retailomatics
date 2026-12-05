@@ -1,5 +1,5 @@
 <?php
-// Stage 6: a purchasing manager closes an order on purpose, or reopens one (lib/Closure.php). POST from po_view.php.
+// Stage 6: a purchasing manager closes or cancels an order on purpose (lib/Closure.php; no reopening — Dec 5 2026). POST from po_view.php.
 session_start();
 require_once __DIR__ . '/lib/ui_common.php';
 require_once __DIR__ . '/lib/Closure.php';
@@ -19,11 +19,6 @@ try {
     } elseif ($act === 'priority_closed') {
         $po = poagent_closure_mark_priority_closed($core, $gen, $name);
         $msg = '✔ סומן: ההזמנה ' . (($po['closure']['kind'] ?? '') === 'cancel' ? 'בוטלה' : 'נסגרה') . ' גם בפריוריטי.';
-    } elseif ($act === 'reopen') {
-        $was = POStore::loadByCoreName($core);
-        $po = poagent_po_reopen($core, $gen, $name);
-        $msg = '🔓 ההזמנה נפתחה מחדש (' . $po['status'] . ').'
-            . (!empty($was['closure']['priority_closed_at']) ? ' שים לב: היא סומנה כסגורה בפריוריטי — פתח אותה גם שם אם צריך.' : '');
     } elseif ($act === 'close' || $act === 'cancel') {
         $po = poagent_po_end($act, $core, $gen, $name, (string) ($_POST['reason'] ?? ''), (string) ($_POST['note'] ?? ''));
         $msg = ($act === 'close' ? '🔒 ההזמנה נסגרה' : '✖ ההזמנה בוטלה') . (($po['generator_id'] ?? '') !== $gen ? ' — נשלחה הודעה למזמין.' : '.')

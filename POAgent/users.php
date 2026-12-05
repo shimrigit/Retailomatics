@@ -200,8 +200,15 @@ $roleSelect = fn($current, $form) => '<select form="' . htmlspecialchars($form) 
 $profileCells = function (string $id, string $form): string {
     $p = poagent_profile($id);
     $f = htmlspecialchars($form);
+    // Ticking / unticking saves the row at once (people ticked it and left without "שמור"). Only a BOU can be a
+    // purchasing manager: for an FU the row's role must be BOU too — asked before saving.
+    $bou = poagent_is_bou($id);
+    $onChange = $bou
+        ? "document.getElementById('{$f}').requestSubmit()"
+        : "if (this.checked && document.querySelector('select[form=&quot;{$f}&quot;][name=role]')?.value !== 'bou') { alert('מנהל רכש חייב להיות BOU — שנה קודם את התפקיד בשורה ל-BOU (ואז זה יישמר יחד).'); this.checked = false; return; } document.getElementById('{$f}').requestSubmit()";
     $html = '<td style="text-align:center"><input form="' . $f . '" type="checkbox" name="pm" value="1"' . (!empty($p['pm']) ? ' checked' : '')
-        . ' style="width:20px;height:20px;margin:0" title="מנהל רכש — רק למשתמש BOU"></td>';
+        . ' onchange="' . $onChange . '"'
+        . ' style="width:20px;height:20px;margin:0" title="' . ($bou ? 'מנהל רכש — נשמר מיד' : 'מנהל רכש — רק למשתמש BOU: שנה קודם את התפקיד ל-BOU') . '"></td>';
     $html .= '<td><input form="' . $f . '" type="email" name="email" value="' . htmlspecialchars((string) ($p['email'] ?? '')) . '" placeholder="מייל" style="margin:0;padding:8px;font-size:15px;direction:ltr;min-width:190px"></td>';
     $html .= '<td style="white-space:nowrap;font-size:14px">';
     foreach (POAGENT_NOTIFY_LISTS as $k => $label) {

@@ -64,7 +64,9 @@ class DiffEngine
                     'po_price_agorot'         => $poPriceAgorot,
                     'dn_price_agorot'         => $dnPriceAgorot,
                     'price_diff_agorot'       => $priceDiff,
-                    'price_flagged'           => $priceDiff !== 0,
+                    // ordered at 0 = "מיטבי" (best price): whatever price comes back is not a price gap
+                    'price_flagged'           => $priceDiff !== 0 && $poPriceAgorot > 0,
+                    'po_price_best'           => $poPriceAgorot === 0,
                     'not_delivered'           => false,
                 ];
             } else {
@@ -242,7 +244,7 @@ class DiffEngine
                 if (empty($line['not_delivered'])) {
                     $receivedQty[$barcode] = ($receivedQty[$barcode] ?? 0) + (int) ($line['dn_qty'] ?? 0);
                 }
-                if (!empty($line['price_flagged'])) {
+                if (!empty($line['price_flagged']) && (int) ($line['po_price_agorot'] ?? 0) > 0) {
                     $priceMismatches[$barcode][(int) $line['dn_price_agorot']] = true;
                 }
             }

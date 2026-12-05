@@ -162,6 +162,24 @@ class POStore
         return $out;
     }
 
+    /**
+     * "מחיר מיטבי לכל השורות" / "מחיר מיטבי לחלק מהשורות" when lines were ordered at 0 ("מיטבי" — the supplier
+     * gives the best price; what comes back is not a price gap), else ''.
+     */
+    public static function bestPriceNote(array $po): string
+    {
+        $items = $po['items'] ?? [];
+        $best = count(array_filter($items, fn($it) => (int) ($it['unit_price_agorot'] ?? 0) === 0));
+        if ($best === 0) return '';
+        return $best === count($items) ? 'מחיר מיטבי לכל השורות' : 'מחיר מיטבי לחלק מהשורות';
+    }
+
+    /** A unit price for display: "12.50 ₪", or "מיטבי" for 0. */
+    public static function priceLabel(int $agorot): string
+    {
+        return $agorot > 0 ? number_format($agorot / 100, 2) . ' ₪' : 'מיטבי';
+    }
+
     /** Sum of qty * unit_price_agorot across a PO record's line items. */
     public static function totalAgorot(array $po): int
     {
@@ -262,6 +280,18 @@ class POStore
     public static function setClosureHistory(string $coreName, array $history): void
     {
         self::updateField($coreName, 'closure_history', $history);
+    }
+
+    /** The approved order sent as a PDF to the purchasing manager (lib/POPdf.php): {at, to, to_name, email, whatsapp}. */
+    public static function setPdfSent(string $coreName, ?array $pdf): void
+    {
+        self::updateField($coreName, 'pdf_sent', $pdf);
+    }
+
+    /** Delivery notes deleted as uploaded by mistake (lib/DNDelete.php): [{dn_core_name, delivery_index, by, by_name, at, reason}]. */
+    public static function setDeletedDeliveries(string $coreName, array $list): void
+    {
+        self::updateField($coreName, 'deleted_deliveries', $list);
     }
 
     /** Sets the requested delivery date (Y-m-d) of a PO that has none yet. */

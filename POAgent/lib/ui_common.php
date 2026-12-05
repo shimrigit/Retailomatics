@@ -478,8 +478,8 @@ function poagent_render_po_detail(array $record): void
             <td data-label="ברקוד"><?= htmlspecialchars($line['barcode'] ?? '') ?></td>
             <td data-label="שם פריט"><?= htmlspecialchars($line['name'] ?? '') ?></td>
             <td data-label="כמות"><?= (int) ($line['qty'] ?? 0) ?></td>
-            <td data-label="מחיר יח'"><?= number_format(((int) ($line['unit_price_agorot'] ?? 0)) / 100, 2) ?> ₪</td>
-            <td data-label="סה&quot;כ"><?= number_format($lineTotal / 100, 2) ?> ₪</td>
+            <td data-label="מחיר יח'"><?= POStore::priceLabel((int) ($line['unit_price_agorot'] ?? 0)) ?></td>
+            <td data-label="סה&quot;כ"><?= (int) ($line['unit_price_agorot'] ?? 0) > 0 ? number_format($lineTotal / 100, 2) . ' ₪' : '—' ?></td>
         </tr>
         <?php endforeach; ?>
         <tr>
@@ -844,10 +844,10 @@ function poagent_render_vs_detail(array $vs): void
             <td data-label="הפרש כמות" style="<?= $line['qty_flagged'] ? 'color:#c0392b;font-weight:bold' : 'color:#2a7d2a' ?>">
                 <?= $line['qty_diff'] > 0 ? '+' : '' ?><?= (int) $line['qty_diff'] ?>
             </td>
-            <td data-label="מחיר בהזמנה"><?= poagent_agorot_to_ils((int) $line['po_price_agorot']) ?></td>
+            <td data-label="מחיר בהזמנה"><?= (int) $line['po_price_agorot'] > 0 ? poagent_agorot_to_ils((int) $line['po_price_agorot']) : 'מיטבי' ?></td>
             <td data-label="מחיר בתעודה"><?= empty($line['not_delivered']) ? poagent_agorot_to_ils((int) $line['dn_price_agorot']) : '—' ?></td>
-            <td data-label="הפרש מחיר" style="<?= $line['price_flagged'] ? 'color:#c0392b;font-weight:bold' : 'color:#2a7d2a' ?>">
-                <?= empty($line['not_delivered']) ? (($line['price_diff_agorot'] > 0 ? '+' : '') . poagent_agorot_to_ils((int) $line['price_diff_agorot'])) : '—' ?>
+            <td data-label="הפרש מחיר" style="<?= $line['price_flagged'] && (int) $line['po_price_agorot'] > 0 ? 'color:#c0392b;font-weight:bold' : 'color:#2a7d2a' ?>">
+                <?= !empty($line['not_delivered']) ? '—' : ((int) $line['po_price_agorot'] === 0 ? 'מיטבי — לא פער' : (($line['price_diff_agorot'] > 0 ? '+' : '') . poagent_agorot_to_ils((int) $line['price_diff_agorot']))) ?>
             </td>
         </tr>
         <?php endforeach; ?>
@@ -925,7 +925,7 @@ function poagent_render_total_check(array $totalCheck): void
  * mismatch). Explicit request: the raw diff tables above weren't "clear
  * enough" on their own — this is the plain-Hebrew-sentence version.
  */
-function poagent_render_variance_summary(array $summary): void
+function poagent_render_variance_summary(array $summary, string $bestNote = ''): void
 {
     ?>
     <h4 style="margin-top:24px;color:#555">📝 סיכום</h4>
@@ -950,6 +950,9 @@ function poagent_render_variance_summary(array $summary): void
                 </li>
             <?php endforeach; ?>
         </ul>
+    <?php endif; ?>
+    <?php if ($bestNote !== ''): // lines ordered at "מיטבי" — their price is never a gap ?>
+        <p style="color:#1d6fa5;margin-top:6px">ℹ הערת מחיר: <?= htmlspecialchars($bestNote) ?> — המחיר שבתעודה בשורות האלה לא נחשב פער.</p>
     <?php endif; ?>
     <?php
 }

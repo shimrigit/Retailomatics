@@ -107,6 +107,11 @@ function poagent_dn_gaps_notify(array $po, array $dn, array $vs, string $by = ''
         $lines[] = '';
         $lines[] = 'סה"כ פער מחיר: ' . ($priceSum > 0 ? 'חיוב יתר של ' . $m($priceSum) : 'חיוב חסר של ' . $m(-$priceSum));
     }
+    $bestNote = POStore::bestPriceNote($po);   // lines ordered at "מיטבי" — their price is not a gap
+    if ($bestNote !== '') {
+        if ($priceSum === 0) $lines[] = '';
+        $lines[] = 'הערת מחיר: ' . $bestNote . ' — המחיר שבתעודה בשורות האלה לא נחשב פער.';
+    }
     $t = $vs['total_check'] ?? [];
     if (!empty($t['po_vs_declared_flagged']) || !empty($t['declared_vs_computed_flagged'])) {
         $lines[] = '';

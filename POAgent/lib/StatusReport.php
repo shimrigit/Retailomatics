@@ -7,8 +7,8 @@
 //   B — approved and sent to the supplier (in Priority); no goods yet.
 //   C — received as ordered: every line came in the quantity ordered; closed (in Priority too), receipt final.
 //   D — received differently (less, more, or items not ordered) and still open — waiting for goods / a decision.
-//   E — received differently and closed — closed by a decision (or closed by itself when everything came with
-//       extras; extras are handled, if at all, as a new order: complementary / credit).
+//   E — received differently and closed by a purchasing manager's decision. Over-delivery / items not ordered never
+//       close by themselves (Dec 5 2026). C, E and X are final (no reopening); going on = a new order.
 // The Priority side (sent / closed / receipt "סופית") is what the user marks here; the compliance check finds where
 // Priority says otherwise. Outside A–E: "בוטלה" (X).
 // Price gap: per delivered line, (delivery-note price − order price) × quantity, summed; a line ordered at 0 /
@@ -30,10 +30,10 @@ const POAGENT_REPORT_STATUS = [
 const POAGENT_REPORT_HELP = [
     'A' => 'ההזמנה נוצרה ומחכה לאישור מנהל הרכש ולשליחה לספק. עוברת ל-B רק אחרי שסומנה "נשלחה לספק".',
     'B' => 'ההזמנה אושרה ונשלחה לספק (בפריוריטי). עוד לא התקבלה סחורה. אם בפריוריטי לא סומנה כנשלחה — בדיקת התאימות תגלה.',
-    'C' => 'כל הפריטים התקבלו בכמות שהוזמנה. ההזמנה סגורה בפריוריטי והתעודה סופית.',
+    'C' => 'כל הפריטים התקבלו בדיוק בכמות שהוזמנה, בלי עודף — ההזמנה נסגרת לבד. סגורה בפריוריטי והתעודה סופית.',
     'D' => 'התקבלה סחורה אבל שונה מההזמנה (פחות / יותר / פריטים שלא הוזמנו). ההזמנה פתוחה בפריוריטי ומחכים לסחורה. התעודה סופית.',
-    'E' => 'התקבלה סחורה שונה מההזמנה וההזמנה נסגרה בהחלטה (או נסגרה מעצמה כשהכול הגיע עם עודף). התעודה סופית. טיפול בעודף — הזמנה משלימה או זיכוי — כהזמנה חדשה.',
-    'X' => 'ההזמנה בוטלה (לא הגיעה סחורה).',
+    'E' => 'התקבלה סחורה שונה מההזמנה (חסר / עודף) וההזמנה נסגרה בהחלטת מנהל רכש. התעודה סופית. ההזמנה סופית — טיפול בחוסר או בעודף (הזמנה משלימה / זיכוי) נעשה כהזמנה חדשה.',
+    'X' => 'ההזמנה בוטלה (לא הגיעה סחורה). סופי — כדי להמשיך, הזמנה חדשה.',
 ];
 const POAGENT_REPORT_OPEN = ['A', 'B', 'D'];   // "רק פתוחות"
 /** One order's line of the report. */
@@ -81,7 +81,7 @@ function poagent_report_row(array $po): array
         'supplier' => (string) ($po['supplier_id'] ?? ''), 'by' => (string) ($po['generator_name'] ?? $po['generator_id'] ?? ''),
         'letter' => $letter, 'status_text' => POAGENT_REPORT_STATUS[$letter], 'status_sub' => $sub, 'here' => $status,
         'total' => POStore::totalAgorot($po), 'deliveries' => $deliveries, 'short_lines' => $short, 'over_lines' => $over, 'extra_items' => $extraItems,
-        'price_gap' => $gap, 'price_gap_lines' => $gapLines,
+        'price_gap' => $gap, 'price_gap_lines' => $gapLines, 'best_note' => POStore::bestPriceNote($po),
         'priority' => (string) ($po['priority']['po_number'] ?? ''), 'sent' => !empty($po['sent']),
         'closure' => $c ? poagent_closure_label($po) : '', 'priority_pending' => poagent_closure_priority_pending($po),
     ];
@@ -132,6 +132,7 @@ function poagent_report_text(array $rep): string
         $lines[] = "{$r['letter']} — " . implode(' · ', $bits);
         $more = [$r['status_text'] . ($r['status_sub'] !== '' ? " ({$r['status_sub']})" : '')];
         if ($r['price_gap'] !== 0) $more[] = 'פער מחיר: ' . poagent_report_money($r['price_gap']) . " ({$r['price_gap_lines']} שורות)";
+        if ($r['best_note'] !== '') $more[] = $r['best_note'];
         if ($r['extra_items']) $more[] = "{$r['extra_items']} פריטים שלא הוזמנו";
         if ($r['sent']) $more[] = 'נשלחה לספק';
         if ($r['priority_pending']) $more[] = 'לסגור / לבטל בפריוריטי';
@@ -141,4 +142,67 @@ function poagent_report_text(array $rep): string
     $lines[] = 'מקרא — זרימת ההזמנה A → B → C / D → E:';
     foreach (POAGENT_REPORT_STATUS as $k => $v) $lines[] = "{$k} — {$v}: " . POAGENT_REPORT_HELP[$k];
     return implode("\n", $lines);
+}
+
+const POAGENT_REPORT_COLORS = ['A' => '#fff3cd', 'B' => '#d1ecf1', 'C' => '#d4edda', 'D' => '#ffe0b2', 'E' => '#e2e3f3', 'X' => '#f8d7da'];
+
+/** The report as an HTML mail: a coloured summary, the table, the legend. Inline styles only (mail clients drop <style>). */
+function poagent_report_html(array $rep, string $link = ''): string
+{
+    $h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
+    $d = fn(string $ymd) => date('d/m/Y', strtotime($ymd));
+    $C = POAGENT_REPORT_COLORS;
+    $td = 'padding:7px 8px;border-bottom:1px solid #e3e3e3;text-align:right;vertical-align:top;font-size:13px';
+    $th = 'padding:8px;background:#eef2f7;border-bottom:2px solid #cfd6df;text-align:right;font-size:13px;white-space:nowrap';
+    $badge = fn($k) => "<span style=\"display:inline-block;min-width:20px;text-align:center;font-weight:bold;border-radius:5px;padding:2px 6px;background:{$C[$k]}\">{$k}</span>";
+
+    $o = '<div dir="rtl" style="font-family:Arial,Helvetica,sans-serif;color:#222;text-align:right">';
+    $o .= '<h2 style="margin:0 0 4px;font-size:20px">📊 דוח סטטוס הזמנות</h2>';
+    $o .= '<div style="color:#555;font-size:14px;margin-bottom:12px">' . $h($d($rep['from']) . ' – ' . $d($rep['to']))
+        . ($rep['open_only'] ? ' · רק פתוחות' : '') . ($rep['gaps_only'] ? ' · רק עם הפרשי מחיר' : '') . ' · ' . count($rep['rows']) . ' הזמנות</div>';
+    // summary: one coloured cell per status, 0 too
+    $o .= '<table cellpadding="0" cellspacing="6" style="border-collapse:separate;margin:0 0 6px -6px"><tr>';
+    foreach (POAGENT_REPORT_STATUS as $k => $t) {
+        $n = $rep['counts'][$k] ?? 0;
+        $o .= "<td style=\"background:{$C[$k]};border-radius:6px;padding:6px 10px;font-size:13px;" . ($n ? '' : 'opacity:.55;') . "\"><b>{$k}</b> " . $h($t) . ": <b>{$n}</b></td>";
+    }
+    $o .= '</tr></table>';
+    $o .= '<div style="background:#fff4e5;border-radius:6px;padding:6px 10px;font-size:13px;display:inline-block;margin-bottom:14px">הפרשי מחיר: '
+        . ($rep['gap_orders'] ? "<b>{$rep['gap_orders']}</b> הזמנות · סה\"כ <b>" . $h(poagent_report_money($rep['gap_total'])) . '</b>' : 'אין') . '</div>';
+    // the table
+    $o .= '<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:1100px">';
+    $o .= "<tr><th style=\"$th\">סטטוס</th><th style=\"$th\">הזמנה</th><th style=\"$th\">תאריך</th><th style=\"$th\">ספק</th><th style=\"$th\">מזמין</th><th style=\"$th\">סה\"כ</th><th style=\"$th\">פער מחיר</th><th style=\"$th\">פרטים</th></tr>";
+    foreach ($rep['rows'] as $r) {
+        $k = $r['letter'];
+        $st = $badge($k) . ' ' . $h($r['status_text']) . ($r['status_sub'] !== '' ? '<br><span style="color:#777;font-size:12px">' . $h($r['status_sub']) . '</span>' : '');
+        $po = '<b>' . $h($r['unique_id']) . '</b>' . ($r['priority'] !== '' ? '<br><span style="color:#777;font-size:12px">' . $h($r['priority']) . '</span>' : '');
+        $gap = $r['price_gap'] !== 0
+            ? '<b style="color:' . ($r['price_gap'] > 0 ? '#a94400' : '#155724') . '">' . $h(poagent_report_money($r['price_gap'])) . "</b><br><span style=\"color:#777;font-size:12px\">{$r['price_gap_lines']} שורות</span>"
+            : '<span style="color:#999">—</span>';
+        if ($r['best_note'] !== '') $gap .= '<br><span style="color:#1d6fa5;font-size:12px">' . $h($r['best_note']) . '</span>';
+        $more = [];
+        if ($r['deliveries']) $more[] = "{$r['deliveries']} משלוחים";
+        if ($r['short_lines'] && $r['deliveries']) $more[] = "{$r['short_lines']} שורות חסרות";
+        if ($r['over_lines']) $more[] = "{$r['over_lines']} שורות בעודף";
+        if ($r['extra_items']) $more[] = "{$r['extra_items']} פריטים שלא הוזמנו";
+        if ($r['sent']) $more[] = '📤 נשלחה לספק';
+        $det = $h(implode(' · ', $more));
+        if ($r['closure'] !== '') $det .= ($det !== '' ? '<br>' : '') . '<span style="color:#555">' . $h($r['closure']) . '</span>';
+        if ($r['priority_pending']) $det .= '<br><span style="color:#8a4b00">⏳ לסגור / לבטל בפריוריטי</span>';
+        $o .= "<tr style=\"background:" . ($k === 'X' ? '#fdf5f6' : '#ffffff') . "\">"
+            . "<td style=\"$td;white-space:nowrap;border-right:4px solid {$C[$k]}\">$st</td><td style=\"$td;white-space:nowrap\">$po</td>"
+            . "<td style=\"$td;white-space:nowrap\">" . $h($d($r['date'])) . "</td><td style=\"$td\">" . $h($r['supplier']) . "</td><td style=\"$td\">" . $h($r['by']) . '</td>'
+            . "<td style=\"$td;white-space:nowrap\">" . $h(poagent_report_money($r['total'])) . "</td><td style=\"$td;white-space:nowrap\">$gap</td><td style=\"$td\">$det</td></tr>";
+    }
+    $o .= '</table>';
+    // legend
+    $o .= '<div style="margin-top:16px;padding:10px 12px;border:1px solid #e3e3e3;border-radius:8px;background:#fafbfc;max-width:1100px">'
+        . '<b>מקרא — זרימת ההזמנה</b><table cellpadding="0" cellspacing="0" style="margin-top:6px;border-collapse:collapse">';
+    foreach (POAGENT_REPORT_STATUS as $k => $t) {
+        $o .= '<tr><td style="padding:4px 0 4px 8px;vertical-align:top">' . $badge($k) . '</td><td style="padding:4px 8px;vertical-align:top;white-space:nowrap;font-size:13px"><b>' . $h($t)
+            . '</b></td><td style="padding:4px 8px;vertical-align:top;font-size:13px;color:#444">' . $h(POAGENT_REPORT_HELP[$k]) . '</td></tr>';
+    }
+    $o .= '</table><div style="color:#777;font-size:12px;margin-top:6px">פער מחיר = (מחיר בתעודה − מחיר בהזמנה) × כמות; שורה שהוזמנה ב"מיטבי" לא נחשבת.</div></div>';
+    if ($link !== '') $o .= '<p style="margin-top:14px"><a href="' . $h($link) . '" style="background:#2c6fbb;color:#fff;padding:8px 16px;border-radius:6px;text-decoration:none">פתח את הדוח ב-POAgent</a></p>';
+    return $o . '</div>';
 }

@@ -80,7 +80,7 @@ poagent_render_head('POAgent – תוצאת עיבוד תעודת המשלוח',
             // wrote it before redirecting here) — same philosophy as
             // po_view.php's running per-delivery summary.
             $allVsForPo = VSStore::listForPo($po['core_name'] ?? '');
-            poagent_render_variance_summary(DiffEngine::summarizeForPo($po, $allVsForPo));
+            poagent_render_variance_summary(DiffEngine::summarizeForPo($po, $allVsForPo), POStore::bestPriceNote($po));
             poagent_render_priority_receive_link($po, $dn);
         ?>
 

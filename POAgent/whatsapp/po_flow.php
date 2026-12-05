@@ -498,8 +498,8 @@ function poagent_wa_format_order_summary(string $supplierId, array $items): stri
         $lineTotal = (int) $it['qty'] * (int) $it['unit_price_agorot'];
         $total    += $lineTotal;
         $lines[]   = ($i + 1) . ". {$it['name']}";
-        $lines[]   = '   ' . (int) $it['qty'] . ' × ' . poagent_wa_ils((int) $it['unit_price_agorot'])
-                   . ' = ' . poagent_wa_ils($lineTotal);
+        $lines[]   = '   ' . (int) $it['qty'] . ' × ' . ((int) $it['unit_price_agorot'] > 0
+                   ? poagent_wa_ils((int) $it['unit_price_agorot']) . ' = ' . poagent_wa_ils($lineTotal) : 'מיטבי');
     }
     $lines[] = '';
     $lines[] = 'סה"כ להזמנה: ' . poagent_wa_ils($total);
@@ -521,7 +521,7 @@ function poagent_wa_format_po_created(array $record, string $displayName = ''): 
         $lineTotal = (int) $it['qty'] * (int) $it['unit_price_agorot'];
         $total    += $lineTotal;
         $lines[]   = "• {$it['name']}  (" . (int) $it['qty'] . ' × '
-                   . poagent_wa_ils((int) $it['unit_price_agorot']) . ' = ' . poagent_wa_ils($lineTotal) . ')';
+                   . ((int) $it['unit_price_agorot'] > 0 ? poagent_wa_ils((int) $it['unit_price_agorot']) . ' = ' . poagent_wa_ils($lineTotal) : 'מיטבי') . ')';
     }
     $lines[] = '';
     $lines[] = 'סה"כ: ' . poagent_wa_ils($total);

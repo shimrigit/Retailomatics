@@ -27,6 +27,7 @@ define('POAGENT_DNDIR', WA_TEST_DIR . '/DNdir');
 define('POAGENT_ACCESS_FILE', WA_TEST_DIR . '/user_access.json');
 define('POAGENT_USER_PROFILES_FILE', WA_TEST_DIR . '/user_profiles.json');   // no purchasing manager → no approval step
 define('POAGENT_NOTIFY_OUTBOX', WA_TEST_DIR . '/NotifyOutbox');
+define('POAGENT_PDF_DIR', WA_TEST_DIR . '/POpdf');
 define('POAGENT_NOTIFY_CONFIG', WA_TEST_DIR . '/no_notify_config.json');   // never real mail from a test
 define('POAGENT_USER_ROLES_FILE', WA_TEST_DIR . '/user_roles.json');   // the real roles + the test PM as a BOU
 define('POAGENT_LOG_DIR', WA_TEST_DIR . '/logs');

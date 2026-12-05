@@ -391,7 +391,10 @@ function poagent_whatsapp_approval_tap(string $phoneNumberId, string $from, stri
     try {
         $po = poagent_approval_decide($core, 'approve', $from, $name !== '' ? $name : $from);
         $left = count(poagent_pending_approvals());
+        $pdfNote = poagent_po_pdf_label($po['pdf_sent'] ?? []);
         $reply = "✔ הזמנה {$id} · " . ($po['supplier_id'] ?? '') . ' אושרה. המזמין קיבל הודעה.'
+            . ($pdfNote !== '' ? "
+📄 PDF להעברה לספק: {$pdfNote}" : '')
             . ($left ? "\nממתינות עוד {$left} — כתבו: אישורים" : '');
     } catch (Throwable $e) {
         $reply = '✖ ' . $e->getMessage();

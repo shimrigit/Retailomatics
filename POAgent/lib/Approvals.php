@@ -13,6 +13,7 @@ require_once __DIR__ . '/POStore.php';
 require_once __DIR__ . '/UserProfiles.php';
 require_once __DIR__ . '/Notifier.php';
 require_once __DIR__ . '/SupplierStore.php';
+require_once __DIR__ . '/POPdf.php';
 
 /** Does an order made by $generatorId need a purchasing manager's approval? */
 function poagent_approval_needed(string $generatorId): bool
@@ -34,6 +35,11 @@ function poagent_create_po(string $generatorId, string $supplierId, array $items
     if ($approval) $extra['approval'] = $approval;
     $po = POStore::createPO($generatorId, $supplierId, $items, $generatorName, $deliveryDate, $extra, $needed ? 'pending' : 'open');
     if ($needed) poagent_approval_notify_pms($po);
+    // a PM's own order is approved at once → its PDF to forward to the supplier (lib/POPdf.php)
+    if (($approval['state'] ?? '') === 'self') {
+        poagent_po_pdf_send($po, $generatorId, (string) ($generatorName ?? $generatorId));
+        $po = POStore::loadByCoreName($po['core_name']) ?? $po;
+    }
     return $po;
 }
 
@@ -111,6 +117,11 @@ function poagent_approval_decide(string $coreName, string $decision, string $pmI
     poagent_notify([(string) ($po['generator_id'] ?? '')],
         ($decision === 'approve' ? 'הזמנה אושרה: ' : 'הזמנה נדחתה: ') . $id, $text, '',
         ['type' => 'approval_decision', 'core_name' => $coreName, 'decision' => $approval['state']]);
+    // approved → the PDF to the approving PM, to forward to the supplier (mail + WhatsApp; lib/POPdf.php)
+    if ($decision === 'approve') {
+        poagent_po_pdf_send($po, $pmId, $pmName);
+        $po = POStore::loadByCoreName($coreName) ?? $po;
+    }
     return $po;
 }
 

@@ -42,7 +42,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
         $po = poagent_approval_decide($core, (string) ($_POST['decision'] ?? ''), $gen, $pmName, (string) ($_POST['note'] ?? ''));
-        $msg = ($po['status'] === 'open' ? 'אושרה' : 'נדחתה') . ': הזמנה ' . ($po['unique_id'] ?? '') . ' · ' . ($po['supplier_id'] ?? '');
+        $msg = ($po['status'] === 'open' ? 'אושרה' : 'נדחתה') . ': הזמנה ' . ($po['unique_id'] ?? '') . ' · ' . ($po['supplier_id'] ?? '')
+            . ($po['status'] === 'open' && !empty($po['pdf_sent']) ? ' · 📄 PDF להעברה לספק: ' . (poagent_po_pdf_label($po['pdf_sent']) ?: 'לא נשלח — ' . ($po['pdf_sent']['error'] ?? '')) : '');
         header('Location: approvals.php?msg=' . urlencode($msg));
         exit;
     } catch (Throwable $e) {

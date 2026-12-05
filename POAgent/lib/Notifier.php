@@ -32,9 +32,11 @@ function poagent_notify_channel(): string
 /**
  * Notifies a distribution list (lib/UserProfiles.php POAGENT_NOTIFY_LISTS) or given user ids.
  * $text: plain text (lines); $link: an optional URL to open (e.g. the order waiting for approval).
+ * $html: optional HTML version of the mail (e.g. the status report as a coloured table); $text stays the fallback.
+ * $attachments: [['path', 'name', 'mime']] files attached to the mail (e.g. the approved order's PDF).
  * Returns the stored record. Never throws for a delivery problem — it is recorded in 'error'.
  */
-function poagent_notify($listOrUsers, string $subject, string $text, string $link = '', array $meta = []): array
+function poagent_notify($listOrUsers, string $subject, string $text, string $link = '', array $meta = [], string $html = '', array $attachments = []): array
 {
     $list = is_string($listOrUsers) ? $listOrUsers : '';
     $users = is_string($listOrUsers) ? poagent_list_members($listOrUsers) : array_values(array_map('strval', $listOrUsers));
@@ -42,7 +44,7 @@ function poagent_notify($listOrUsers, string $subject, string $text, string $lin
     $rec = [
         'id' => bin2hex(random_bytes(4)), 'created' => (new DateTime('now', new DateTimeZone('Asia/Jerusalem')))->format('Y-m-d H:i:s'),
         'list' => $list, 'subject' => $subject, 'text' => $text, 'link' => $link, 'to' => $to,
-        'channel' => poagent_notify_channel(), 'result' => 'kept', 'error' => '', 'meta' => $meta,
+        'channel' => poagent_notify_channel(), 'result' => 'kept', 'error' => '', 'meta' => $meta, 'html' => $html !== '', 'attachments' => array_column($attachments, 'name'),
     ];
     $emails = array_values(array_unique(array_filter(array_column($to, 'email'))));
     if (!$to) {
@@ -54,7 +56,7 @@ function poagent_notify($listOrUsers, string $subject, string $text, string $lin
             $rec['error'] = 'לאף נמען אין כתובת מייל';
         } else {
             try {
-                poagent_smtp_send($emails, $subject, $text . ($link !== '' ? "\n\n" . $link : ''));
+                poagent_smtp_send($emails, $subject, $text . ($link !== '' ? "\n\n" . $link : ''), $html, $attachments);
                 $rec['result'] = 'sent';
             } catch (Throwable $e) {
                 $rec['result'] = 'failed';
@@ -80,8 +82,8 @@ function poagent_notify_recent(int $limit = 50): array
     return $out;
 }
 
-/** A plain-text mail over SMTP with implicit TLS (Gmail: smtp.gmail.com:465 + an app password). */
-function poagent_smtp_send(array $to, string $subject, string $text): void
+/** A mail over SMTP with implicit TLS (Gmail: smtp.gmail.com:465 + an app password): plain text, or text + HTML (multipart/alternative). */
+function poagent_smtp_send(array $to, string $subject, string $text, string $html = '', array $attachments = []): void
 {
     $c = poagent_notify_config();
     $host = $c['smtp_host'] ?? 'smtp.gmail.com';
@@ -127,10 +129,35 @@ function poagent_smtp_send(array $to, string $subject, string $text): void
             'Subject: ' . $enc($subject),
             'Date: ' . date('r'),
             'MIME-Version: 1.0',
-            'Content-Type: text/plain; charset=UTF-8',
-            'Content-Transfer-Encoding: base64',
         ];
-        $body = chunk_split(base64_encode(str_replace("\n", "\r\n", str_replace("\r\n", "\n", $text))));
+        $b64 = fn(string $s) => chunk_split(base64_encode(str_replace("\n", "\r\n", str_replace("\r\n", "\n", $s))));
+        // the readable part: plain text, or text + HTML (multipart/alternative)
+        if ($html === '') {
+            $inner = ["Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64"];
+            $innerBody = $b64($text);
+        } else {
+            $bd = 'poa_' . bin2hex(random_bytes(8));
+            $inner = ["Content-Type: multipart/alternative; boundary=\"{$bd}\""];
+            $part = fn(string $type, string $s) => "--{$bd}\r\nContent-Type: {$type}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . $b64($s);
+            $innerBody = $part('text/plain', $text) . $part('text/html', $html) . "--{$bd}--";
+        }
+        if (!$attachments) {
+            array_push($headers, ...$inner);
+            $body = $innerBody;
+        } else {   // multipart/mixed: the readable part, then the files
+            $mx = 'poam_' . bin2hex(random_bytes(8));
+            $headers[] = "Content-Type: multipart/mixed; boundary=\"{$mx}\"";
+            $body = "--{$mx}\r\n" . implode("\r\n", $inner) . "\r\n\r\n" . $innerBody . "\r\n";
+            foreach ($attachments as $at) {
+                $bytes = @file_get_contents((string) $at['path']);
+                if ($bytes === false) throw new RuntimeException('קובץ מצורף חסר: ' . ($at['name'] ?? ''));
+                $fn = $enc((string) ($at['name'] ?? basename((string) $at['path'])));
+                $mime = (string) ($at['mime'] ?? 'application/octet-stream');
+                $body .= "--{$mx}\r\nContent-Type: {$mime}; name=\"{$fn}\"\r\nContent-Disposition: attachment; filename=\"{$fn}\"\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+                    . chunk_split(base64_encode($bytes));
+            }
+            $body .= "--{$mx}--";
+        }
         $cmd(implode("\r\n", $headers) . "\r\n\r\n" . $body . "\r\n.", [250]);
         $cmd('QUIT', [221]);
     } finally {

@@ -16,6 +16,8 @@ require_once __DIR__ . '/lib/VSStore.php';
 require_once __DIR__ . '/lib/DiffEngine.php';
 require_once __DIR__ . '/lib/UserRoles.php';
 require_once __DIR__ . '/lib/Closure.php';
+require_once __DIR__ . '/lib/POPdf.php';
+require_once __DIR__ . '/lib/DNDelete.php';
 $generatorId = poagent_require_generator();
 $isBou = poagent_is_bou($generatorId);
 $isPm = poagent_is_purchasing_manager($generatorId);
@@ -73,6 +75,17 @@ poagent_render_head('POAgent – הזמנה ' . ($po['unique_id'] ?? ''), 2000);
                     <button type="submit" class="btn secondary" style="margin:0">📤 סמן: נשלחה לספק</button>
                 <?php endif; ?>
             </form>
+        <?php endif; ?>
+        <?php // the approved order as a PDF to forward to the supplier (lib/POPdf.php)
+        if (in_array($po['status'] ?? '', ['open', 'prcv', 'preocr', 'closed'], true)): ?>
+            <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <a class="btn secondary" style="margin:0;width:auto;padding:8px 14px" href="po_pdf.php?core_name=<?= urlencode($coreName) ?>" target="_blank">📄 הזמנה ב-PDF</a>
+                <form method="post" action="po_pdf.php" style="margin:0">
+                    <input type="hidden" name="core_name" value="<?= htmlspecialchars($coreName) ?>">
+                    <button type="submit" style="display:inline;width:auto;background:none;border:none;color:#2c6fbb;text-decoration:underline;cursor:pointer;padding:0;font-size:13px">שלח אליי (מייל<?= preg_match('/^\d{9,15}$/', $generatorId) ? ' + וואטסאפ' : '' ?>)</button>
+                </form>
+                <?php if (!empty($po['pdf_sent'])): ?><span class="muted" style="font-size:12px">נשלח ל<?= htmlspecialchars($po['pdf_sent']['to_name'] ?: $po['pdf_sent']['to']) ?> · <?= htmlspecialchars(date('d/m/Y H:i', strtotime($po['pdf_sent']['at']))) ?> · <?= htmlspecialchars(poagent_po_pdf_label($po['pdf_sent']) ?: ($po['pdf_sent']['error'] ?? '')) ?></span><?php endif; ?>
+            </div>
         <?php endif; ?>
         <?php if ($isPm && in_array($po['status'] ?? '', ['open', 'prcv', 'preocr'], true)):
             $endAct = poagent_end_action($po); $isCancel = $endAct === 'cancel'; $outstanding = poagent_close_outstanding($po); ?>
@@ -172,9 +185,22 @@ poagent_render_head('POAgent – הזמנה ' . ($po['unique_id'] ?? ''), 2000);
                                     // Cumulative: reflects everything received up to and
                                     // including THIS delivery — same "remaining" philosophy
                                     // as the Diff Engine itself, not just this one VS in isolation.
-                                    poagent_render_variance_summary(DiffEngine::summarizeForPo($po, $vsRecordsSoFar));
+                                    poagent_render_variance_summary(DiffEngine::summarizeForPo($po, $vsRecordsSoFar), POStore::bestPriceNote($po));
                                     poagent_render_priority_receive_link($po, $dn);
                                 ?>
+                                <?php // a delivery note uploaded by mistake: the last one can be deleted (lib/DNDelete.php)
+                                if ($i === count($dns) - 1 && poagent_dn_delete_blocker($po, (string) ($dn['dn_core_name'] ?? ''), $generatorId) === ''): ?>
+                                    <details style="margin-top:14px;border:1px solid #e3c4c4;border-radius:8px;padding:8px 12px">
+                                        <summary style="cursor:pointer;color:#a33">🗑 מחק תעודה זו (הועלתה בטעות)</summary>
+                                        <form method="post" action="dn_delete.php" style="margin-top:8px">
+                                            <input type="hidden" name="po_core_name" value="<?= htmlspecialchars($coreName) ?>">
+                                            <input type="hidden" name="dn_core_name" value="<?= htmlspecialchars((string) $dn['dn_core_name']) ?>">
+                                            <input type="text" name="reason" placeholder="למה? (למשל: תעודה של ספק אחר)" maxlength="200" style="width:100%">
+                                            <p class="muted" style="font-size:13px;margin:6px 0">התעודה ודוח השונות שלה יוסרו מההזמנה (נשמרים בצד), והסטטוס יחושב מחדש. מייל פערים שכבר נשלח לא מבוטל.</p>
+                                            <button type="submit" class="btn secondary" style="margin:0;width:auto" onclick="return confirm('למחוק את התעודה מההזמנה?')">🗑 מחק תעודה</button>
+                                        </form>
+                                    </details>
+                                <?php endif; ?>
                             <?php else: ?>
                                 <p class="muted">לא נמצא דוח שונות עבור תעודה זו.</p>
                             <?php endif; ?>

@@ -38,6 +38,51 @@ class WaClient
     }
 
     /**
+     * Send a file (e.g. a PDF) as a document message: uploads it to Meta's media store, then sends it with a caption.
+     * Returns true on HTTP 200. Dry run (tests): the payload is captured with the local path instead of a media id.
+     */
+    public static function document(string $phoneNumberId, string $to, string $path, string $filename, string $caption = '', string $mime = 'application/pdf'): bool
+    {
+        $payload = ['messaging_product' => 'whatsapp', 'recipient_type' => 'individual', 'to' => $to, 'type' => 'document',
+                    'document' => ['filename' => $filename] + ($caption !== '' ? ['caption' => $caption] : [])];
+        if (self::$captured !== null) {
+            $payload['document']['local_path'] = $path;
+            return self::send($phoneNumberId, $payload);
+        }
+        $mediaId = self::uploadMedia($phoneNumberId, $path, $mime);
+        if ($mediaId === null) return false;
+        $payload['document']['id'] = $mediaId;
+        return self::send($phoneNumberId, $payload);
+    }
+
+    /** Uploads a local file to Meta's media store for the business number; returns the media id, or null. */
+    public static function uploadMedia(string $phoneNumberId, string $path, string $mime): ?string
+    {
+        $token = self::token();
+        if ($token === '' || $phoneNumberId === '' || !is_file($path)) {
+            self::log(['ts' => date('c'), 'event' => 'upload_skipped', 'reason' => !is_file($path) ? 'no file' : 'no token / phone_number_id']);
+            return null;
+        }
+        $ch = curl_init('https://graph.facebook.com/' . WA_GRAPH_VERSION . '/' . $phoneNumberId . '/media');
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => ['messaging_product' => 'whatsapp', 'type' => $mime, 'file' => new CURLFile($path, $mime, basename($path))],
+            CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . $token],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 60,
+        ]);
+        $resp = curl_exec($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        $id = json_decode(is_string($resp) ? $resp : '', true)['id'] ?? null;
+        if ($status !== 200 || !$id) {
+            self::log(['ts' => date('c'), 'event' => 'upload_failed', 'status' => $status, 'response' => is_string($resp) ? mb_substr($resp, 0, 800) : null]);
+            return null;
+        }
+        return (string) $id;
+    }
+
+    /**
      * Send an interactive reply-buttons message (max 3 buttons).
      * $buttons: [ ['id' => 'opt_a', 'title' => 'הקם הזמנה'], ... ]
      * Kept here for when the apps move past the plain-text menu.

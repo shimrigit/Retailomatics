@@ -27,7 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['act'] ?? '') === 'mail') {
     $to_ = ($_POST['to_who'] ?? 'me') === 'pms' ? 'purchasing_managers' : [$gen];
     $subject = 'דוח סטטוס הזמנות ' . date('d/m/Y', strtotime($from)) . ' – ' . date('d/m/Y', strtotime($to)) . ' · ' . count($rep['rows']) . ' הזמנות';
     $link = 'http://localhost/website/POAgent/reports.php?' . http_build_query(array_filter(['from' => $from, 'to' => $to, 'open' => $openOnly ? 1 : null, 'gaps' => $gapsOnly ? 1 : null]));
-    $r = poagent_notify($to_, $subject, poagent_report_text($rep), $link, ['type' => 'status_report', 'from' => $from, 'to' => $to]);
+    $r = poagent_notify($to_, $subject, poagent_report_text($rep), $link, ['type' => 'status_report', 'from' => $from, 'to' => $to], poagent_report_html($rep, $link));
     $emails = implode(', ', array_filter(array_column($r['to'], 'email')));
     if ($r['result'] === 'sent') $msg = "✉ הדוח נשלח במייל ל: {$emails}";
     elseif ($r['result'] === 'kept') $msg = 'הדוח נשמר בדף הנוטיפיקציות (שליחת מייל לא מופעלת).';
@@ -35,7 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['act'] ?? '') === 'mail') {
 }
 $myEmail = poagent_user_email($gen);
 $hereIcon = fn($r) => ($r['here'] === 'closed' && $r['closure'] !== '' ? ' 🔒' : '') . ($r['sent'] ? ' 📤' : '') . ($r['priority_pending'] ? ' ⏳' : '');
-$colors = ['A' => '#fff3cd', 'B' => '#d1ecf1', 'C' => '#d4edda', 'D' => '#ffe0b2', 'E' => '#e2e3f3', 'X' => '#f8d7da'];
+$colors = POAGENT_REPORT_COLORS;
 $qs = http_build_query(array_filter(['from' => $from, 'to' => $to, 'open' => $openOnly ? 1 : null, 'gaps' => $gapsOnly ? 1 : null]));
 
 poagent_render_head('POAgent – דוחות', 1300);
@@ -106,7 +106,8 @@ poagent_render_head('POAgent – דוחות', 1300);
             <td style="white-space:nowrap"><?php if ($r['price_gap'] !== 0): ?>
                 <strong class="<?= $r['price_gap'] > 0 ? 'pos' : 'neg' ?>">כן · <?= poagent_report_money($r['price_gap']) ?></strong>
                 <br><span class="muted" style="font-size:12px"><?= $r['price_gap_lines'] ?> שורות</span>
-            <?php else: ?><span class="muted">לא</span><?php endif; ?></td>
+            <?php else: ?><span class="muted">לא</span><?php endif; ?>
+                <?php if ($r['best_note'] !== ''): ?><br><span style="color:#1d6fa5;font-size:12px"><?= htmlspecialchars($r['best_note']) ?></span><?php endif; ?></td>
             <td class="wide" style="font-size:13px">
                 <?= $r['deliveries'] ? $r['deliveries'] . ' משלוחים' : '' ?>
                 <?= $r['short_lines'] && $r['deliveries'] ? ' · ' . $r['short_lines'] . ' שורות חסרות' : '' ?>
@@ -120,7 +121,6 @@ poagent_render_head('POAgent – דוחות', 1300);
 <?php endif; ?>
 <div style="margin-top:18px;padding:12px 14px;border:1px solid #e3e3e3;border-radius:8px;background:#fafbfc;font-size:14px">
     <strong>מקרא — זרימת ההזמנה</strong>
-    <span class="muted">A → B → (C, או D → E)</span>
     <table style="width:100%;border-collapse:collapse;margin-top:8px">
         <?php foreach (POAGENT_REPORT_STATUS as $k => $t): ?>
             <tr><td style="width:34px;padding:5px 0;vertical-align:top"><span class="lt" style="background:<?= $colors[$k] ?>"><?= $k ?></span></td>

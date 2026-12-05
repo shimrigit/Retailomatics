@@ -5,6 +5,7 @@
 session_start();
 require_once __DIR__ . '/lib/ui_common.php';
 require_once __DIR__ . '/lib/SupplierStore.php';
+require_once __DIR__ . '/lib/POStore.php';
 $generatorId = poagent_require_generator();
 
 $supplierId = $_POST['supplier_id'] ?? '';
@@ -57,8 +58,8 @@ poagent_render_head("POAgent – אישור הזמנה: {$supplierId}");
         <td data-label="ברקוד"><?= htmlspecialchars($line['barcode']) ?></td>
         <td data-label="שם פריט"><?= htmlspecialchars($line['name']) ?></td>
         <td data-label="כמות"><?= (int) $line['qty'] ?></td>
-        <td data-label="מחיר יח'"><?= number_format($line['unit_price_agorot'] / 100, 2) ?> ₪</td>
-        <td data-label="סה&quot;כ"><?= number_format($lineTotal / 100, 2) ?> ₪</td>
+        <td data-label="מחיר יח'"><?= POStore::priceLabel((int) $line['unit_price_agorot']) ?></td>
+        <td data-label="סה&quot;כ"><?= $line['unit_price_agorot'] > 0 ? number_format($lineTotal / 100, 2) . ' ₪' : '—' ?></td>
     </tr>
     <?php endforeach; ?>
     <tr>

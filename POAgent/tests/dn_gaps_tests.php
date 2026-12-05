@@ -12,6 +12,7 @@ define('POAGENT_DNDIR', DNG_DIR . '/DNdir');
 define('POAGENT_USER_PROFILES_FILE', DNG_DIR . '/user_profiles.json');
 define('POAGENT_NOTIFY_OUTBOX', DNG_DIR . '/NotifyOutbox');
 define('POAGENT_NOTIFY_CONFIG', DNG_DIR . '/no_notify_config.json');
+define('POAGENT_PDF_DIR', DNG_DIR . '/POpdf');
 define('POAGENT_USER_ROLES_FILE', DNG_DIR . '/user_roles.json');
 foreach (['POdir', 'POcounter', 'DNdir'] as $d) mkdir(DNG_DIR . '/' . $d, 0777, true);
 file_put_contents(DNG_DIR . '/user_roles.json', json_encode(['מנהל' => 'bou']));
@@ -206,6 +207,21 @@ $z = $it(0, 2); $z['unit_price_agorot'] = 0;
 $rz = POStore::createPO('בודק', $sup, [$z], 'בודק');
 $deliver(POStore::loadByCoreName($rz['core_name']), [$dnItem(0, 2, 990)]);
 t_check(poagent_report_row(POStore::loadByCoreName($rz['core_name']))['price_gap'] === 0, 'a line ordered at "מיטבי" that came with a price → no price gap');
+$vz = VSStore::listForPo($rz['core_name'])[0]['line_items'][0] ?? [];
+t_check(empty($vz['price_flagged']) && !empty($vz['po_price_best']), '"מיטבי" line: the delivery comparison does not flag its price', json_encode($vz, JSON_UNESCAPED_UNICODE));
+$sz = DiffEngine::summarizeForPo(POStore::loadByCoreName($rz['core_name']), VSStore::listForPo($rz['core_name']));
+t_check(!in_array('price_mismatch', array_column($sz['findings'], 'type'), true), '"מיטבי" line: no "price mismatch" in the summary');
+t_check(POStore::bestPriceNote(POStore::loadByCoreName($rz['core_name'])) === 'מחיר מיטבי לכל השורות'
+    && poagent_report_row(POStore::loadByCoreName($rz['core_name']))['best_note'] === 'מחיר מיטבי לכל השורות', 'every line at "מיטבי" → "מחיר מיטבי לכל השורות" (report)');
+$rm = POStore::createPO('בודק', $sup, [$z, $it(1, 1)], 'בודק');
+t_check(POStore::bestPriceNote($rm) === 'מחיר מיטבי לחלק מהשורות' && POStore::bestPriceNote($rb) === '', 'some lines at "מיטבי" → "מחיר מיטבי לחלק מהשורות"; none → no note');
+poagent_profile_save('בודק', false, 'gaps@example.com', ['dn_variance']);
+$res = $deliver(POStore::loadByCoreName($rm['core_name']), [$dnItem(0, 1, 990)]);
+$gm = null;
+foreach (glob(POAGENT_NOTIFY_OUTBOX . '/*.json') as $nf) { $j = json_decode((string) file_get_contents($nf), true); if (($j['meta']['core_name'] ?? '') === $rm['core_name']) $gm = $j; }
+t_check($gm && str_contains($gm['text'], 'הערת מחיר: מחיר מיטבי לחלק מהשורות') && !str_contains($gm['text'], '• מחיר'), 'gaps mail: the "מיטבי" note, its price not listed as a gap', $gm['text'] ?? 'no mail');
+poagent_profile_save('בודק', false, 'gaps@example.com', []);
+t_check(str_contains(poagent_report_html(poagent_report(date('Y-m-d'), date('Y-m-d'))), 'מחיר מיטבי לחלק מהשורות'), 'the report mail shows the "מיטבי" note in the price column');
 $rx = POStore::createPO('מנהל', $sup, [$it(0, 1)], 'מנהל');
 poagent_po_cancel($rx['core_name'], 'מנהל', 'מנהל', 'mistake');
 t_check($L($rx) === 'X', 'cancelled → X');
@@ -215,7 +231,53 @@ $rep = poagent_report(date('Y-m-d'), date('Y-m-d'), false, true);
 t_check($rep['rows'] && !array_filter($rep['rows'], fn($r) => $r['price_gap'] === 0) && str_contains(poagent_report_text($rep), 'פער מחיר:'), '"רק עם הפרשי מחיר" → only orders with a gap; the mail text lists it');
 $txt = poagent_report_text(poagent_report(date('Y-m-d'), date('Y-m-d')));
 t_check(str_contains($txt, 'C: ') && str_contains($txt, 'מקרא') && str_contains($txt, POAGENT_REPORT_HELP['B']), 'the mail text counts every letter (0 too) and explains them');
+$html = poagent_report_html(poagent_report(date('Y-m-d'), date('Y-m-d')), 'http://x/r');
+t_check(str_contains($html, '<table') && str_contains($html, POAGENT_REPORT_COLORS['C']) && str_contains($html, htmlspecialchars(POAGENT_REPORT_HELP['E'], ENT_QUOTES)) && str_contains($html, 'http://x/r'), 'the mail as HTML: a coloured table + the legend + the link');
 t_check(poagent_report('2000-01-01', '2000-01-31')['rows'] === [], 'dates outside → nothing');
+echo "\nThe approved order as a PDF (lib/POPdf.php)\n";
+require_once __DIR__ . '/../lib/Approvals.php';
+$pp = poagent_create_po('מנהל', $sup, [$it(0, 2), $z], 'מנהל');
+$pp = POStore::loadByCoreName($pp['core_name']);
+$pdfFile = POAGENT_PDF_DIR . '/' . $pp['core_name'] . '.pdf';
+$nr = null;
+foreach (glob(POAGENT_NOTIFY_OUTBOX . '/*.json') as $nf) { $j = json_decode((string) file_get_contents($nf), true); if (($j['meta']['core_name'] ?? '') === $pp['core_name'] && ($j['meta']['type'] ?? '') === 'po_pdf') $nr = $j; }
+t_check(is_file($pdfFile) && str_starts_with((string) file_get_contents($pdfFile, false, null, 0, 5), '%PDF') && ($pp['pdf_sent']['to'] ?? '') === 'מנהל'
+    && ($pp['pdf_sent']['whatsapp'] ?? '') === 'no_phone' && ($nr['attachments'] ?? []) === ['הזמנת רכש ' . $pp['unique_id'] . '.pdf'],
+    "a PM's own order (approved at once) → its PDF by mail to the PM; not a phone → no WhatsApp", json_encode($pp['pdf_sent'] ?? null, JSON_UNESCAPED_UNICODE));
+t_check(str_contains(poagent_po_pdf_html($pp), 'מיטבי') && !str_contains(poagent_po_pdf_html($pp), 'אושר'), 'the PDF: a line at 0 shows "מיטבי"; no internal approval details');
+$pw = poagent_create_po('בודק', $sup, [$it(0, 1)], 'בודק');
+t_check(($pw['status'] ?? '') === 'pending' && empty(POStore::loadByCoreName($pw['core_name'])['pdf_sent']), 'an order waiting for approval → no PDF yet');
+$pw = poagent_approval_decide($pw['core_name'], 'approve', 'מנהל', 'מנהל');
+t_check(($pw['pdf_sent']['to'] ?? '') === 'מנהל' && is_file(POAGENT_PDF_DIR . '/' . $pw['core_name'] . '.pdf'), 'approved → the PDF to the approving PM');
+echo "\nDeleting a delivery note uploaded by mistake (lib/DNDelete.php)\n";
+require_once __DIR__ . '/../lib/DNDelete.php';
+$dd = POStore::createPO('בודק', $sup, [$it(0, 4)], 'בודק');
+$mk = function (array $po, array $items) use (&$n) {   // like dn_confirm: the DN record, then the delivery
+    $n++;
+    $rec = ['dn_core_name' => $po['core_name'] . '_DN_T' . $n, 'po_core_name' => $po['core_name'], 'image_filename' => '', 'dn_number_ocr' => '7770' . $n,
+            'dn_date_ocr' => '05/12/2026', 'dn_total' => null, 'items' => $items, 'sanity_ok' => true, 'extracted_at' => date('c') . $n];
+    DNStore::finalize($rec['dn_core_name'], $rec);
+    DNPipeline::finalizeDelivery(POStore::loadByCoreName($po['core_name']), $rec, 'בודק');
+    return $rec['dn_core_name'];
+};
+$d1 = $mk($dd, [$dnItem(0, 1)]);
+$d2 = $mk($dd, [$dnItem(3, 2)]);   // the wrong one: an item not ordered
+t_check(poagent_dn_delete_blocker(POStore::loadByCoreName($dd['core_name']), $d1, 'מנהל') !== '', 'only the last delivery note can be deleted');
+t_check(poagent_dn_delete_blocker(POStore::loadByCoreName($dd['core_name']), $d2, 'בודק') !== '', 'a field user can not delete a processed delivery note');
+$after = poagent_dn_delete($dd['core_name'], $d2, 'מנהל', 'מנהל', 'ספק אחר');
+$vsLeft = VSStore::listForPo($dd['core_name']);
+t_check(count($vsLeft) === 1 && DNStore::loadByCoreName($d2) === null && count(DNStore::listForPo($dd['core_name'])) === 1
+    && ($after['deleted_deliveries'][0]['reason'] ?? '') === 'ספק אחר' && glob(POAGENT_DNDIR . '/_deleted/*' . $d2 . '*'),
+    'deleted: the note and its variance record moved aside, the reason kept on the order');
+$d3 = $mk($dd, [$dnItem(0, 3)]);
+$vs3 = VSStore::listForPo($dd['core_name']);
+t_check(($vs3[1]['delivery_index'] ?? -1) === 1 && POStore::loadByCoreName($dd['core_name'])['status'] === 'closed', 'the right note next takes the same number (#2); everything came → closed');
+poagent_dn_delete($dd['core_name'], $d3, 'מנהל', 'מנהל');
+poagent_dn_delete($dd['core_name'], $d1, 'מנהל', 'מנהל');
+t_check(POStore::loadByCoreName($dd['core_name'])['status'] === 'open' && VSStore::listForPo($dd['core_name']) === [], 'deleting every note → back to open');
+$d4 = $mk($dd, [$dnItem(0, 1)]);
+DNStore::setPriorityInfo($d4, ['gr_number' => 'GR26009999', 'complete' => true]);
+t_check(str_contains(poagent_dn_delete_blocker(POStore::loadByCoreName($dd['core_name']), $d4, 'מנהל'), 'GR26009999'), 'received in Priority already → not deleted here');
 // clean up
 $rm = function (string $d) use (&$rm) { foreach (glob($d . '/{,.}*', GLOB_BRACE) ?: [] as $f) { if (in_array(basename($f), ['.', '..'], true)) continue; is_dir($f) ? $rm($f) : unlink($f); } rmdir($d); };
 $rm(DNG_DIR);

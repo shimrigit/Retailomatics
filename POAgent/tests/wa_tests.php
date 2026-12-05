@@ -789,7 +789,12 @@ wa_check($alt['saving'] > 0 && isset($alt['carriers']['האחים לוי']), 'th
 $sent = wa_test_send(wa_test_tap('appr:ok:' . $po['core_name'], '✔ אשר', 'button_reply'), WA_TEST_PM);
 $all = array_merge($all, $sent);
 $po2 = POStore::loadByCoreName($po['core_name']);
-wa_check($po2['status'] === 'open' && $po2['approval']['state'] === 'approved' && str_contains(wa_test_text($sent[0] ?? []), 'אושרה'), '[אשר] in the chat → open, "אושרה"');
+$docs = array_values(array_filter($sent, fn($p) => ($p['type'] ?? '') === 'document'));
+$texts = array_values(array_filter($sent, fn($p) => ($p['type'] ?? '') !== 'document'));
+wa_check($po2['status'] === 'open' && $po2['approval']['state'] === 'approved' && str_contains(wa_test_text($texts[0] ?? []), 'אושרה'), '[אשר] in the chat → open, "אושרה"');
+wa_check(count($docs) === 1 && ($docs[0]['to'] ?? '') === WA_TEST_PM && str_ends_with($docs[0]['document']['filename'] ?? '', $po2['unique_id'] . '.pdf')
+    && is_file($docs[0]['document']['local_path'] ?? '') && ($po2['pdf_sent']['whatsapp'] ?? '') === 'sent' && str_contains(wa_test_text($texts[0] ?? []), 'PDF'),
+    'approved → the order as a PDF to the PM on WhatsApp (to forward to the supplier), the reply says so', json_encode($po2['pdf_sent'] ?? null, JSON_UNESCAPED_UNICODE));
 wa_check(!poagent_whatsapp_edit_pending(WA_TEST_PM), 'approving ends the edit mode');
 $sent = wa_test_send(wa_test_tap('appr:ok:' . $po['core_name'], '✔ אשר', 'button_reply'), WA_TEST_PM);
 wa_check(str_contains(wa_test_text($sent[0] ?? []), 'כבר לא ממתינה'), 'a second tap on the same order → "no longer pending"');

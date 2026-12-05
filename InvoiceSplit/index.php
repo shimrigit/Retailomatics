@@ -204,12 +204,23 @@ $steps = [
     .step.now { border: 2px solid var(--gold); box-shadow: 0 4px 16px rgba(200,146,42,.18); color: var(--navy); }
     .step.now .num { background: var(--gold); border-color: var(--gold); color: #fff; }
     @media (max-width: 900px) { .steps { grid-template-columns: 1fr; } }
+    .rcpt-btn { display: inline-block; background: var(--gold); color: #fff !important; font-size: 18px !important; font-weight: 700; padding: 12px 22px; border-radius: 4px; text-decoration: none; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+    .rcpt-btn span { display: block; font-size: 13px; font-weight: 400; opacity: .9; margin-top: 2px; }
+    .rcpt-btn:hover { background: #E0A93A; }
 </style>
 </head>
 <body>
-<header>
-    <h1>חלוקת חשבוניות</h1>
-    <a href="../Portal/">← פורטל</a>
+<?php $rcpt = is_recipients_load($shop); $rcptBy = array_count_values(array_column($rcpt, 'channel'));
+      $rcptUrl = 'recipients.php?shop=' . urlencode($shop) . '&back=' . urlencode('index.php?shop=' . $shop . '&year=' . $year . '&month=' . $month); ?>
+<header style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
+    <div>
+        <h1>חלוקת חשבוניות</h1>
+        <a href="../Portal/">← פורטל</a>
+    </div>
+    <a class="rcpt-btn" href="<?= is_h($rcptUrl) ?>">
+        📋 רשימת שליחה
+        <span><?= count($rcpt) ?> לקוחות · <?= (int) ($rcptBy['email'] ?? 0) ?> במייל · <?= (int) ($rcptBy['whatsapp'] ?? 0) ?> בוואטסאפ — הוסף / ערוך</span>
+    </a>
 </header>
 <main>
 <?php if ($error): ?><div class="err">✘ <?= is_h($error) ?></div><?php endif; ?>
@@ -397,7 +408,8 @@ $steps = [
 <section>
     <h2>4 · שליחת החשבוניות</h2>
     <p class="muted" style="margin-top:0">
-        לפי <a href="recipients.php?shop=<?= urlencode($shop) ?>&back=<?= urlencode('index.php?shop=' . $shop . '&year=' . $year . '&month=' . $month) ?>">רשימת השליחה</a> (<?= (int) $send['listCount'] ?> לקוחות) —
+        <a class="rcpt-btn" style="font-size:15px !important;padding:8px 16px;margin-left:10px;box-shadow:none" href="<?= is_h($rcptUrl) ?>">📋 עריכת רשימת השליחה</a>
+        לפי רשימת השליחה (<?= (int) $send['listCount'] ?> לקוחות) —
         <?= count($emails) ?> מיילים · <?= count($was) ?> שיחות וואטסאפ
         <?php if ($send['noInvoice']): ?> · ברשימה בלי חשבונית החודש: <?= is_h(implode(', ', $send['noInvoice'])) ?><?php endif; ?>
     </p>
